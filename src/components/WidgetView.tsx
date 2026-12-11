@@ -1,8 +1,16 @@
-import { useEffect, useMemo, useState, type MouseEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Calendar, Clock, MessageSquareText, Pin, RefreshCw } from "lucide-react";
+import {
+  AlertCircle,
+  Calendar,
+  Check,
+  Clock,
+  MessageSquareText,
+  Pin,
+  RefreshCw,
+} from "lucide-react";
 import { AppSettings, SyncPayload } from "../types";
 import {
   computeBellStatus,
@@ -25,6 +33,30 @@ export function WidgetView({
   const [liveData, setLiveData] = useState<SyncPayload | null>(null);
   const [now, setNow] = useState(new Date());
   const [weekDayIdx, setWeekDayIdx] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshNotice, setRefreshNotice] = useState<{
+    kind: "loading" | "updated" | "same" | "error";
+    text: string;
+  } | null>(null);
+  const noticeTimerRef = useRef<number | null>(null);
+
+  const showNotice = (
+    kind: "loading" | "updated" | "same" | "error",
+    text: string,
+    autoHideMs = 4500
+  ) => {
+    if (noticeTimerRef.current !== null) {
+      window.clearTimeout(noticeTimerRef.current);
+      noticeTimerRef.current = null;
+    }
+    setRefreshNotice({ kind, text });
+    if (autoHideMs > 0) {
+      noticeTimerRef.current = window.setTimeout(() => {
+        setRefreshNotice(null);
+        noticeTimerRef.current = null;
+      }, autoHideMs);
+    }
+  };
 
   const load = async () => {
     try {
@@ -32,6 +64,37 @@ export function WidgetView({
       setLiveData(payload);
     } catch {
       // ignore empty cache
+    }
+  };
+
+  const handleManualRefresh = async () => {
+    if (refreshing || isPreview) return;
+    const prevScheduleSig = JSON.stringify(liveData?.schedule ?? []);
+    const prevConsultSig = JSON.stringify(liveData?.consultations ?? []);
+
+    setRefreshing(true);
+    showNotice("loading", "Обновление расписания...", 0);
+
+    try {
+      const payload = await invoke<SyncPayload>("sync_all", { groupOverride: null });
+      setLiveData(payload);
+      setNow(new Date());
+
+      const nextScheduleSig = JSON.stringify(payload.schedule ?? []);
+      const nextConsultSig = JSON.stringify(payload.consultations ?? []);
+      const timeSuffix = payload.lastSyncedAt ? ` · ${payload.lastSyncedAt}` : "";
+
+      if (prevScheduleSig !== nextScheduleSig) {
+        showNotice("updated", `Расписание обновлено${timeSuffix}`);
+      } else if (prevConsultSig !== nextConsultSig) {
+        showNotice("updated", `Консультации обновлены${timeSuffix}`);
+      } else {
+        showNotice("same", `Расписание актуально${timeSuffix}`);
+      }
+    } catch {
+      showNotice("error", "Не удалось обновить расписание", 5500);
+    } finally {
+      setRefreshing(false);
     }
   };
 
@@ -51,6 +114,9 @@ export function WidgetView({
     return () => {
       clearInterval(t);
       clearInterval(r);
+      if (noticeTimerRef.current !== null) {
+        window.clearTimeout(noticeTimerRef.current);
+      }
       if (unlisten) unlisten();
     };
   }, [isPreview]);
@@ -155,16 +221,59 @@ export function WidgetView({
           </span>
           {!isPreview && (
             <button
-              onClick={load}
-              title="Обновить"
-              className="w-6 h-6 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 lg-hover transition cursor-pointer"
+              onClick={handleManualRefresh}
+              disabled={refreshing}
+              title={refreshing ? "Обновление..." : "Обновить расписание"}
+              className={`w-6 h-6 rounded-full flex items-center justify-center lg-hover transition cursor-pointer disabled:cursor-wait ${
+                refreshing ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+              }`}
               style={{ color: "var(--text-secondary)" }}
             >
-              <RefreshCw className="w-3 h-3" />
+              <RefreshCw className={`w-3 h-3 ${refreshing ? "animate-spin" : ""}`} />
             </button>
           )}
         </div>
       </div>
+
+      {refreshNotice && !isPreview && (
+        <div
+          className="rounded-xl px-2.5 py-1.5 text-[11px] font-medium flex items-center gap-1.5 shrink-0"
+          style={
+            refreshNotice.kind === "updated"
+              ? {
+                  background: "rgba(48, 209, 88, 0.16)",
+                  border: "1px solid rgba(48, 209, 88, 0.35)",
+                  color: "var(--green)",
+                }
+              : refreshNotice.kind === "same"
+              ? {
+                  background: "var(--accent-soft)",
+                  border: "1px solid rgba(10, 132, 255, 0.3)",
+                  color: "var(--accent-text)",
+                }
+              : refreshNotice.kind === "error"
+              ? {
+                  background: "rgba(255, 69, 58, 0.16)",
+                  border: "1px solid rgba(255, 69, 58, 0.35)",
+                  color: "var(--red)",
+                }
+              : {
+                  background: "var(--row-bg)",
+                  border: "1px solid var(--border-subtle)",
+                  color: "var(--text-secondary)",
+                }
+          }
+        >
+          {refreshNotice.kind === "loading" ? (
+            <RefreshCw className="w-3 h-3 shrink-0 animate-spin" />
+          ) : refreshNotice.kind === "error" ? (
+            <AlertCircle className="w-3 h-3 shrink-0" />
+          ) : (
+            <Check className="w-3 h-3 shrink-0" />
+          )}
+          <span className="truncate">{refreshNotice.text}</span>
+        </div>
+      )}
 
       {/* Content Modules */}
       <div className="flex-1 overflow-y-auto space-y-2.5 pr-0.5">

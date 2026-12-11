@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { isPermissionGranted, requestPermission } from "@tauri-apps/plugin-notification";
 import {
   ArrowDownCircle,
   Bell,
@@ -15,15 +16,18 @@ import {
   GraduationCap,
   LayoutGrid,
   MessageSquareText,
+  Moon,
   Pin,
   Power,
   RefreshCw,
   Search,
   Settings,
   ShieldCheck,
+  Sun,
   Users,
   X,
 } from "lucide-react";
+import appIcon from "./assets/app-icon.png";
 import { Titlebar } from "./components/Titlebar";
 import { WidgetView } from "./components/WidgetView";
 import {
@@ -84,6 +88,42 @@ const DEFAULT_SETTINGS: AppSettings = {
 
 function safeOpenExternal(url: string) {
   invoke("open_external_url", { url }).catch(() => {});
+}
+
+function githubReleaseUrl(version?: string | null): string {
+  const clean = (version ?? "").trim().replace(/^v/i, "");
+  if (/^\d+\.\d+\.\d+$/.test(clean)) {
+    return `https://github.com/mdsdevru/urtk-flow/releases/tag/v${clean}`;
+  }
+  return "https://github.com/mdsdevru/urtk-flow/releases";
+}
+
+function GitHubReleaseButton({
+  version,
+  title,
+}: {
+  version?: string | null;
+  title?: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => safeOpenExternal(githubReleaseUrl(version))}
+      title={title ?? "Открыть релиз и полный список изменений на GitHub"}
+      aria-label={title ?? "Открыть релиз и полный список изменений на GitHub"}
+      className="lg-capsule w-7 h-7 rounded-full flex items-center justify-center cursor-pointer shrink-0 transition hover:brightness-110"
+      style={{ color: "var(--text-secondary)" }}
+    >
+      <svg
+        className="w-3.5 h-3.5"
+        viewBox="0 0 24 24"
+        fill="currentColor"
+        aria-hidden="true"
+      >
+        <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55 0-.27-.01-1.16-.02-2.11-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.59.24 2.76.12 3.05.74.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.38-5.26 5.67.41.36.78 1.06.78 2.14 0 1.55-.01 2.79-.01 3.17 0 .31.21.66.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z" />
+      </svg>
+    </button>
+  );
 }
 
 function isSafeHttpsUrl(raw: string): boolean {
@@ -158,6 +198,13 @@ function MainApp() {
   const [updateError, setUpdateError] = useState<string | null>(null);
   const [updateProgress, setUpdateProgress] = useState<UpdateProgress | null>(null);
   const [installingUpdate, setInstallingUpdate] = useState(false);
+  const [platform, setPlatform] = useState<"desktop" | "android" | "ios">("desktop");
+  const [isCompact, setIsCompact] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth < 768 : false
+  );
+
+  const isMobileRuntime = platform === "android" || platform === "ios";
+  const isMobileUi = isMobileRuntime || isCompact;
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -191,6 +238,8 @@ function MainApp() {
   };
 
   useEffect(() => {
+    const onResize = () => setIsCompact(window.innerWidth < 768);
+    window.addEventListener("resize", onResize);
     const clockTimer = setInterval(() => setNow(new Date()), 20_000);
     let unlistenAvail: (() => void) | undefined;
     let unlistenProg: (() => void) | undefined;
@@ -216,6 +265,21 @@ function MainApp() {
 
     (async () => {
       try {
+        const p = await invoke<string>("get_platform");
+        if (p === "android" || p === "ios" || p === "desktop") {
+          setPlatform(p);
+          document.documentElement.dataset.platform = p;
+        }
+        if (p === "android" || p === "ios") {
+          const granted = await isPermissionGranted().catch(() => false);
+          if (!granted) {
+            await requestPermission().catch(() => {});
+          }
+        }
+      } catch {
+        // default desktop
+      }
+      try {
         const ver = await invoke<string>("get_app_version");
         setAppVersion(ver);
       } catch {
@@ -231,6 +295,7 @@ function MainApp() {
     })();
 
     return () => {
+      window.removeEventListener("resize", onResize);
       clearInterval(clockTimer);
       if (unlistenAvail) unlistenAvail();
       if (unlistenProg) unlistenProg();
@@ -368,6 +433,14 @@ function MainApp() {
 
   const testNotification = async () => {
     try {
+      const granted = await isPermissionGranted().catch(() => true);
+      if (!granted) {
+        const res = await requestPermission().catch(() => "denied");
+        if (res !== "granted") {
+          showToast("Разрешите уведомления в настройках телефона");
+          return;
+        }
+      }
       await invoke("send_test_notification");
       showToast("Тестовое уведомление отправлено");
     } catch (e) {
@@ -579,18 +652,27 @@ function MainApp() {
   };
 
   // Primary tab = Schedule («Пары» / «Расписание»), Consultations second
-  const navItems: { id: TabId; label: string; icon: typeof CalendarDays; badge?: number }[] = [
-    { id: "schedule", label: "Расписание", icon: CalendarDays },
+  const allNavItems: {
+    id: TabId;
+    label: string;
+    mobileLabel: string;
+    icon: typeof CalendarDays;
+    badge?: number;
+  }[] = [
+    { id: "schedule", label: "Расписание", mobileLabel: "Пары", icon: CalendarDays },
     {
       id: "consultations",
       label: "Консультации",
+      mobileLabel: "Консульт.",
       icon: MessageSquareText,
       badge: myActiveCount || totalActiveCount || undefined,
     },
-    { id: "materials", label: "Материалы ДО", icon: FolderOpen },
-    { id: "widget", label: "Виджет", icon: LayoutGrid },
-    { id: "settings", label: "Настройки", icon: Settings },
+    { id: "materials", label: "Материалы ДО", mobileLabel: "ДО", icon: FolderOpen },
+    { id: "widget", label: "Виджет", mobileLabel: "Виджет", icon: LayoutGrid },
+    { id: "settings", label: "Настройки", mobileLabel: "Настройки", icon: Settings },
   ];
+  const navItems = isMobileUi ? allNavItems.filter((item) => item.id !== "widget") : allNavItems;
+  const activeTab: TabId = isMobileUi && tab === "widget" ? "schedule" : tab;
 
   const themeClass = settings.theme === "light" ? "theme-light" : "theme-dark";
   const effectiveViewKey =
@@ -613,109 +695,177 @@ function MainApp() {
 
   return (
     <div className={`lg-shell ${themeClass}`}>
-      <Titlebar
-        selectedGroup={activeTargetLabel}
-        syncing={syncing}
-        widgetEnabled={settings.widget.enabled}
-        theme={settings.theme}
-        lastSyncedAt={data?.lastSyncedAt}
-        onSync={() => syncAll()}
-        onToggleWidget={toggleWidget}
-        onToggleTheme={toggleTheme}
-      />
+      {isMobileUi ? (
+        <header className="lg-mobile-header px-4 pb-2.5 flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <img
+              src={appIcon}
+              alt="URTK Flow"
+              className="w-8 h-8 rounded-[10px] object-contain shrink-0"
+            />
+            <div className="min-w-0">
+              <div className="text-[15px] font-semibold tracking-[-0.02em] leading-tight">
+                URTK Flow
+              </div>
+              <div className="text-[11px] truncate tabular" style={{ color: "var(--text-secondary)" }}>
+                {syncing
+                  ? "Синхронизация..."
+                  : data?.lastSyncedAt
+                  ? `Обновлено в ${data.lastSyncedAt}`
+                  : "Академикс"}
+              </div>
+            </div>
+          </div>
 
-      <div className="flex flex-1 min-h-0 px-3.5 pb-3.5 gap-4">
-        {/* Floating macOS 26 Tahoe Sidebar */}
-        <aside className="lg-sidebar w-54 shrink-0 p-2.5 flex flex-col justify-between">
-          <nav className="space-y-1">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const active = tab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => setTab(item.id)}
-                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-[14px] text-[13px] font-medium transition cursor-pointer ${
-                    active ? "lg-accent-pill" : "lg-hover"
-                  }`}
-                  style={active ? undefined : { color: "var(--text-primary)" }}
-                >
-                  <span className="flex items-center gap-2.5">
-                    <Icon
-                      className="w-4 h-4"
-                      style={active ? undefined : { color: "var(--text-secondary)" }}
-                    />
-                    {item.label}
-                  </span>
-                  {item.badge !== undefined && (
-                    <span
-                      className="text-[11px] font-semibold tabular px-2 py-0.5 rounded-full"
-                      style={
-                        active
-                          ? { background: "rgba(255,255,255,0.22)", color: "#fff" }
-                          : { background: "var(--pill-bg)", color: "var(--text-secondary)" }
-                      }
-                    >
-                      {item.badge}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setTab("settings")}
+              className="lg-capsule px-3 py-1.5 rounded-full text-[11.5px] font-semibold max-w-[116px] truncate cursor-pointer"
+              style={{ color: "var(--accent-text)" }}
+            >
+              {activeTargetLabel || (isTeacherMode ? "Преподав." : "Группа")}
+            </button>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label="Сменить тему"
+              className="lg-capsule w-8 h-8 rounded-full flex items-center justify-center cursor-pointer"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              {settings.theme === "dark" ? (
+                <Sun className="w-4 h-4" />
+              ) : (
+                <Moon className="w-4 h-4" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => syncAll()}
+              disabled={syncing}
+              aria-label="Обновить"
+              className="lg-capsule w-8 h-8 rounded-full flex items-center justify-center cursor-pointer disabled:opacity-50"
+              style={{ color: "var(--text-primary)" }}
+            >
+              <RefreshCw className={`w-4 h-4 ${syncing ? "animate-spin" : ""}`} />
+            </button>
+          </div>
+        </header>
+      ) : (
+        <Titlebar
+          selectedGroup={activeTargetLabel}
+          syncing={syncing}
+          widgetEnabled={settings.widget.enabled}
+          theme={settings.theme}
+          lastSyncedAt={data?.lastSyncedAt}
+          onSync={() => syncAll()}
+          onToggleWidget={toggleWidget}
+          onToggleTheme={toggleTheme}
+        />
+      )}
+
+      <div
+        className={`flex flex-1 min-h-0 ${
+          isMobileUi ? "px-3.5 pt-3" : "px-3.5 pb-3.5 gap-4"
+        }`}
+      >
+        {/* Desktop Floating Sidebar */}
+        {!isMobileUi && (
+          <aside className="lg-sidebar w-54 shrink-0 p-2.5 flex flex-col justify-between">
+            <nav className="space-y-1">
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => setTab(item.id)}
+                    className={`w-full flex items-center justify-between px-3 py-2.5 rounded-[14px] text-[13px] font-medium transition cursor-pointer ${
+                      active ? "lg-accent-pill" : "lg-hover"
+                    }`}
+                    style={active ? undefined : { color: "var(--text-primary)" }}
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <Icon
+                        className="w-4 h-4"
+                        style={active ? undefined : { color: "var(--text-secondary)" }}
+                      />
+                      {item.label}
                     </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
+                    {item.badge !== undefined && (
+                      <span
+                        className="text-[11px] font-semibold tabular px-2 py-0.5 rounded-full"
+                        style={
+                          active
+                            ? { background: "rgba(255,255,255,0.22)", color: "#fff" }
+                            : { background: "var(--pill-bg)", color: "var(--text-secondary)" }
+                        }
+                      >
+                        {item.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
 
-          <div className="space-y-2">
-            {updateCheck?.updateAvailable && updateCheck.manifest && (
+            <div className="space-y-2">
+              {updateCheck?.updateAvailable && updateCheck.manifest && (
+                <button
+                  onClick={() => setTab("settings")}
+                  className="w-full text-left p-3 rounded-[15px] cursor-pointer space-y-1 transition hover:brightness-110"
+                  style={{
+                    background: "var(--accent-soft)",
+                    border: "1px solid rgba(10, 132, 255, 0.35)",
+                  }}
+                >
+                  <div
+                    className="flex items-center justify-between text-[11px] font-semibold"
+                    style={{ color: "var(--accent-text)" }}
+                  >
+                    <span>Доступно обновление</span>
+                    <ArrowDownCircle className="w-3.5 h-3.5" />
+                  </div>
+                  <div className="text-[12.5px] font-semibold tabular">
+                    v{updateCheck.manifest.version}
+                  </div>
+                </button>
+              )}
+
+              {/* Active profile quick card */}
               <button
                 onClick={() => setTab("settings")}
-                className="w-full text-left p-3 rounded-[15px] cursor-pointer space-y-1 transition hover:brightness-110"
+                className="w-full text-left p-3 rounded-[15px] transition lg-hover cursor-pointer space-y-1"
                 style={{
-                  background: "var(--accent-soft)",
-                  border: "1px solid rgba(10, 132, 255, 0.35)",
+                  background: "var(--row-bg)",
+                  border: "1px solid var(--border-subtle)",
                 }}
               >
                 <div
-                  className="flex items-center justify-between text-[11px] font-semibold"
-                  style={{ color: "var(--accent-text)" }}
+                  className="flex items-center justify-between text-[11px]"
+                  style={{ color: "var(--text-secondary)" }}
                 >
-                  <span>Доступно обновление</span>
-                  <ArrowDownCircle className="w-3.5 h-3.5" />
+                  <span>{isTeacherMode ? "Преподаватель" : "Группа"}</span>
+                  {isTeacherMode ? (
+                    <GraduationCap className="w-3.5 h-3.5" style={{ color: "var(--accent)" }} />
+                  ) : (
+                    <Users className="w-3.5 h-3.5" style={{ color: "var(--accent)" }} />
+                  )}
                 </div>
-                <div className="text-[12.5px] font-semibold tabular">
-                  v{updateCheck.manifest.version}
+                <div className="text-[13.5px] font-semibold truncate">
+                  {activeTargetLabel || (isTeacherMode ? "Выбрать ФИО" : "Выбрать группу")}
                 </div>
               </button>
-            )}
-
-            {/* Active profile quick card */}
-            <button
-              onClick={() => setTab("settings")}
-              className="w-full text-left p-3 rounded-[15px] transition lg-hover cursor-pointer space-y-1"
-              style={{
-                background: "var(--row-bg)",
-                border: "1px solid var(--border-subtle)",
-              }}
-            >
-              <div
-                className="flex items-center justify-between text-[11px]"
-                style={{ color: "var(--text-secondary)" }}
-              >
-                <span>{isTeacherMode ? "Преподаватель" : "Группа"}</span>
-                {isTeacherMode ? (
-                  <GraduationCap className="w-3.5 h-3.5" style={{ color: "var(--accent)" }} />
-                ) : (
-                  <Users className="w-3.5 h-3.5" style={{ color: "var(--accent)" }} />
-                )}
-              </div>
-              <div className="text-[13.5px] font-semibold truncate">
-                {activeTargetLabel || (isTeacherMode ? "Выбрать ФИО" : "Выбрать группу")}
-              </div>
-            </button>
-          </div>
-        </aside>
+            </div>
+          </aside>
+        )}
 
         {/* Main Content Canvas */}
-        <main className="flex-1 overflow-y-auto pr-1.5 space-y-5 relative">
+        <main
+          className={`flex-1 overflow-y-auto overflow-x-hidden space-y-5 relative ${
+            isMobileUi ? "lg-mobile-scroll" : "pr-1.5"
+          }`}
+        >
           {error && (
             <div
               className="lg-card p-3.5 text-xs flex items-center justify-between"
@@ -729,14 +879,18 @@ function MainApp() {
           )}
 
           {toast && (
-            <div className="fixed bottom-5 right-5 z-50 lg-capsule rounded-full px-4 py-2 text-xs font-medium flex items-center gap-2">
-              <Check className="w-3.5 h-3.5" style={{ color: "var(--green)" }} />
-              <span>{toast}</span>
+            <div
+              className={`fixed right-4 left-4 sm:left-auto sm:right-5 z-50 lg-capsule rounded-full px-4 py-2 text-xs font-medium flex items-center justify-center sm:justify-start gap-2 ${
+                isMobileUi ? "bottom-22" : "bottom-5"
+              }`}
+            >
+              <Check className="w-3.5 h-3.5 shrink-0" style={{ color: "var(--green)" }} />
+              <span className="truncate">{toast}</span>
             </div>
           )}
 
           {/* TAB 1: SCHEDULE & BELLS (Primary) */}
-          {tab === "schedule" && (
+          {activeTab === "schedule" && (
             <div className="space-y-4 pb-2">
               <div className="flex flex-wrap items-end justify-between gap-3">
                 <div>
@@ -1341,7 +1495,7 @@ function MainApp() {
           )}
 
           {/* TAB 2: CONSULTATIONS */}
-          {tab === "consultations" && (
+          {activeTab === "consultations" && (
             <div className={`space-y-4 pb-2 ${swipeConsultOnce ? "lg-tab-swipe-right" : ""}`}>
               <div className="flex flex-wrap items-end justify-between gap-3">
                 <div>
@@ -1422,7 +1576,7 @@ function MainApp() {
           )}
 
           {/* TAB 3: DISTANCE MATERIALS */}
-          {tab === "materials" && (
+          {activeTab === "materials" && (
             <div className="space-y-5 pb-2">
               <div>
                 <h1 className="text-[22px] font-semibold tracking-[-0.02em]">Материалы ДО</h1>
@@ -1562,7 +1716,7 @@ function MainApp() {
           )}
 
           {/* TAB 4: WIDGET BUILDER */}
-          {tab === "widget" && (
+          {!isMobileUi && activeTab === "widget" && (
             <div className="space-y-5 pb-2">
               <div className="flex flex-wrap items-end justify-between gap-3">
                 <div>
@@ -1703,12 +1857,14 @@ function MainApp() {
           )}
 
           {/* TAB 5: SETTINGS */}
-          {tab === "settings" && (
+          {activeTab === "settings" && (
             <div className="space-y-4 max-w-3xl pb-2">
               <div>
                 <h1 className="text-[22px] font-semibold tracking-[-0.02em]">Настройки</h1>
                 <p className="text-[12.5px] mt-0.5" style={{ color: "var(--text-secondary)" }}>
-                  Учебная группа, автосинхронизация, уведомления Windows и обновления
+                  {isMobileUi
+                    ? "Учебная группа, автосинхронизация, уведомления и обновления"
+                    : "Учебная группа, автосинхронизация, уведомления Windows и обновления"}
                 </p>
               </div>
 
@@ -1949,7 +2105,7 @@ function MainApp() {
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2 text-[14px] font-semibold">
                     <Bell className="w-4 h-4" style={{ color: "var(--green)" }} />
-                    <span>Уведомления Windows</span>
+                    <span>{isMobileUi ? "Уведомления" : "Уведомления Windows"}</span>
                   </div>
                   <button
                     onClick={testNotification}
@@ -1961,7 +2117,7 @@ function MainApp() {
 
                 {(
                   [
-                    ["enabled", "Включить push-уведомления Windows"],
+                    ["enabled", isMobileUi ? "Включить уведомления" : "Включить push-уведомления Windows"],
                     ["morningSummary", "Утренняя сводка пар и консультаций"],
                     ["onNewConsultation", "Уведомлять о новой консультации"],
                     ["onScheduleChange", "Уведомлять об изменении расписания"],
@@ -2021,7 +2177,9 @@ function MainApp() {
                   <div>
                     <div className="text-[12.5px]">Интервал автообновления расписания</div>
                     <div className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
-                      Работает в фоне, даже когда окно свёрнуто в системный трей
+                      {isMobileUi
+                        ? "Обновляет расписание и консультации автоматически, пока приложение открыто"
+                        : "Работает в фоне, даже когда окно свёрнуто в системный трей"}
                     </div>
                   </div>
                   <div className="lg-capsule rounded-full p-1 flex items-center text-[11.5px] shrink-0">
@@ -2046,42 +2204,46 @@ function MainApp() {
                   </div>
                 </div>
 
-                <div
-                  className="flex items-center justify-between py-2.5 px-3.5 rounded-[14px]"
-                  style={{ background: "var(--row-bg)" }}
-                >
-                  <div>
-                    <div className="text-[12.5px]">Запускать URTK Flow вместе с Windows</div>
-                    <div className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
-                      Добавляет приложение в автозагрузку текущего пользователя
+                {!isMobileUi && (
+                  <>
+                    <div
+                      className="flex items-center justify-between py-2.5 px-3.5 rounded-[14px]"
+                      style={{ background: "var(--row-bg)" }}
+                    >
+                      <div>
+                        <div className="text-[12.5px]">Запускать URTK Flow вместе с Windows</div>
+                        <div className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
+                          Добавляет приложение в автозагрузку текущего пользователя
+                        </div>
+                      </div>
+                      <GlassSwitch
+                        checked={settings.autostart}
+                        onChange={(val) => {
+                          persistSettings({ ...settings, autostart: val });
+                          showToast(val ? "Автозагрузка с Windows включена" : "Автозагрузка отключена");
+                        }}
+                      />
                     </div>
-                  </div>
-                  <GlassSwitch
-                    checked={settings.autostart}
-                    onChange={(val) => {
-                      persistSettings({ ...settings, autostart: val });
-                      showToast(val ? "Автозагрузка с Windows включена" : "Автозагрузка отключена");
-                    }}
-                  />
-                </div>
 
-                <div
-                  className="flex items-center justify-between py-2.5 px-3.5 rounded-[14px]"
-                  style={{ background: "var(--row-bg)" }}
-                >
-                  <div>
-                    <div className="text-[12.5px]">При автозапуске сворачивать в трей</div>
-                    <div className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
-                      Главное окно не мешает после входа в систему, виджет появляется на обоях
+                    <div
+                      className="flex items-center justify-between py-2.5 px-3.5 rounded-[14px]"
+                      style={{ background: "var(--row-bg)" }}
+                    >
+                      <div>
+                        <div className="text-[12.5px]">При автозапуске сворачивать в трей</div>
+                        <div className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
+                          Главное окно не мешает после входа в систему, виджет появляется на обоях
+                        </div>
+                      </div>
+                      <GlassSwitch
+                        checked={settings.startMinimizedOnBoot}
+                        onChange={(val) =>
+                          persistSettings({ ...settings, startMinimizedOnBoot: val })
+                        }
+                      />
                     </div>
-                  </div>
-                  <GlassSwitch
-                    checked={settings.startMinimizedOnBoot}
-                    onChange={(val) =>
-                      persistSettings({ ...settings, startMinimizedOnBoot: val })
-                    }
-                  />
-                </div>
+                  </>
+                )}
               </div>
 
               {/* Auto-Updater */}
@@ -2098,14 +2260,20 @@ function MainApp() {
                     </span>
                   </div>
 
-                  <button
-                    onClick={() => checkForUpdates()}
-                    disabled={checkingUpdate || installingUpdate}
-                    className="lg-capsule px-3.5 py-1.5 rounded-full text-xs font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${checkingUpdate ? "animate-spin" : ""}`} />
-                    <span>{checkingUpdate ? "Проверка..." : "Проверить обновления"}</span>
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <GitHubReleaseButton
+                      version={appVersion}
+                      title={`Релиз v${appVersion} и полный список изменений на GitHub`}
+                    />
+                    <button
+                      onClick={() => checkForUpdates()}
+                      disabled={checkingUpdate || installingUpdate}
+                      className="lg-capsule px-3.5 py-1.5 rounded-full text-xs font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${checkingUpdate ? "animate-spin" : ""}`} />
+                      <span>{checkingUpdate ? "Проверка..." : "Проверить обновления"}</span>
+                    </button>
+                  </div>
                 </div>
 
                 <div
@@ -2155,7 +2323,7 @@ function MainApp() {
 
                 {updateCheck && !updateCheck.updateAvailable && !updateError && (
                   <div
-                    className="p-3 rounded-[14px] text-xs flex items-center justify-between"
+                    className="p-3 rounded-[14px] text-xs flex items-center justify-between gap-2"
                     style={{
                       background: "var(--row-bg)",
                       border: "1px solid var(--border-subtle)",
@@ -2165,9 +2333,15 @@ function MainApp() {
                       <Check className="w-3.5 h-3.5" style={{ color: "var(--green)" }} />
                       <span>Установлена последняя версия (v{updateCheck.currentVersion})</span>
                     </span>
-                    <span className="tabular" style={{ color: "var(--text-tertiary)" }}>
-                      {updateCheck.checkedAt}
-                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="tabular" style={{ color: "var(--text-tertiary)" }}>
+                        {updateCheck.checkedAt}
+                      </span>
+                      <GitHubReleaseButton
+                        version={updateCheck.currentVersion}
+                        title={`Полный список изменений v${updateCheck.currentVersion} на GitHub`}
+                      />
+                    </div>
                   </div>
                 )}
 
@@ -2194,13 +2368,19 @@ function MainApp() {
                             : ""}
                         </div>
                       </div>
-                      <button
-                        onClick={installAvailableUpdate}
-                        disabled={installingUpdate}
-                        className="lg-accent-pill px-4 py-1.5 rounded-full text-xs font-semibold cursor-pointer disabled:opacity-60 shrink-0"
-                      >
-                        {installingUpdate ? "Обновление..." : "Скачать и установить"}
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <GitHubReleaseButton
+                          version={updateCheck.manifest.version}
+                          title={`Полный список изменений v${updateCheck.manifest.version} на GitHub`}
+                        />
+                        <button
+                          onClick={installAvailableUpdate}
+                          disabled={installingUpdate}
+                          className="lg-accent-pill px-4 py-1.5 rounded-full text-xs font-semibold cursor-pointer disabled:opacity-60 shrink-0"
+                        >
+                          {installingUpdate ? "Обновление..." : "Скачать и установить"}
+                        </button>
+                      </div>
                     </div>
 
                     {updateCheck.manifest.notes && (
@@ -2245,6 +2425,47 @@ function MainApp() {
           )}
         </main>
       </div>
+
+      {/* Floating Android / Mobile Liquid Glass Bottom Navigation Bar */}
+      {isMobileUi && (
+        <nav
+          aria-label="Мобильная навигация"
+          className="lg-mobile-dock fixed left-3 right-3 z-40 rounded-full p-1.5 grid grid-cols-4 gap-1"
+        >
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                className={`relative flex flex-col items-center justify-center py-1.5 px-1 rounded-full text-[10.5px] font-medium transition cursor-pointer ${
+                  active ? "lg-accent-pill" : ""
+                }`}
+                style={active ? undefined : { color: "var(--text-secondary)" }}
+              >
+                <div className="relative">
+                  <Icon className="w-4 h-4" />
+                  {item.badge !== undefined && (
+                    <span
+                      className="absolute -top-1.5 -right-2.5 px-1.5 min-w-[16px] h-[14px] rounded-full text-[9px] font-bold flex items-center justify-center tabular"
+                      style={
+                        active
+                          ? { background: "rgba(255,255,255,0.28)", color: "#fff" }
+                          : { background: "var(--accent)", color: "#fff" }
+                      }
+                    >
+                      {item.badge}
+                    </span>
+                  )}
+                </div>
+                <span className="mt-0.5 truncate max-w-full">{item.mobileLabel}</span>
+              </button>
+            );
+          })}
+        </nav>
+      )}
     </div>
   );
 }

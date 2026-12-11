@@ -144,25 +144,23 @@ if ("IntersectionObserver" in window) {
     }
   };
 
-  const endpoints = ["https://update.flow.mdsdev.ru/latest.json"];
-  for (const url of endpoints) {
+  async function syncPlatformRelease({ endpointUrl, filenameForVersion, onVerified }) {
     try {
-      const resp = await fetch(url, { cache: "no-store" });
-      if (!resp.ok) continue;
+      const resp = await fetch(endpointUrl, { cache: "no-store" });
+      if (!resp.ok) return;
       const manifest = await resp.json();
-      if (!manifest || typeof manifest !== "object") continue;
+      if (!manifest || typeof manifest !== "object") return;
 
       const ver = String(manifest.version || "").trim();
-      if (!/^\d+\.\d+\.\d+$/.test(ver)) continue;
+      if (!/^\d+\.\d+\.\d+$/.test(ver)) return;
 
-      // Strict downloadUrl pinning: HTTPS + exact official host + exact expected filename
       let parsedUrl;
       try {
         parsedUrl = new URL(String(manifest.downloadUrl || "").trim());
       } catch {
-        continue;
+        return;
       }
-      const expectedFilename = `URTK-Flow-Setup-${ver}.exe`;
+      const expectedFilename = filenameForVersion(ver);
       if (
         parsedUrl.protocol !== "https:" ||
         parsedUrl.hostname !== "flow.mdsdev.ru" ||
@@ -173,50 +171,84 @@ if ("IntersectionObserver" in window) {
         parsedUrl.hash !== "" ||
         parsedUrl.pathname !== `/downloads/${expectedFilename}`
       ) {
-        continue;
+        return;
       }
 
       const dlHref = parsedUrl.href;
       const sigOk = await verifyManifestSignatureV2(manifest, ver, dlHref);
-      if (!sigOk) continue;
+      if (!sigOk) return;
 
       const sizeMb =
         manifest.sizeBytes > 0
           ? `${(manifest.sizeBytes / (1024 * 1024)).toFixed(2).replace(".", ",")} МБ`
           : null;
-
-      document.querySelectorAll("[data-release-version]").forEach((el) => {
-        el.textContent = ver;
-      });
-      if (sizeMb) {
-        document.querySelectorAll("[data-release-size]").forEach((el) => {
-          el.textContent = sizeMb;
-        });
-      }
-      document.querySelectorAll("[data-release-sha256]").forEach((el) => {
-        el.textContent = String(manifest.sha256 || "").trim().toLowerCase();
-      });
-      document.querySelectorAll("a[data-release-download]").forEach((a) => {
-        a.setAttribute("href", dlHref);
-        a.setAttribute("download", expectedFilename);
-      });
-      break;
+      const shaHex = String(manifest.sha256 || "").trim().toLowerCase();
+      onVerified({ ver, dlHref, expectedFilename, sizeMb, shaHex });
     } catch {
       // Keep static fallback HTML link intact on any validation/network error
     }
   }
 
-  const copyBtn = document.getElementById("copy-sha256");
-  const shaEl = document.getElementById("release-sha256");
-  if (copyBtn && shaEl && navigator.clipboard) {
-    copyBtn.addEventListener("click", () => {
-      navigator.clipboard.writeText((shaEl.textContent || "").trim()).then(() => {
-        const prev = copyBtn.textContent;
-        copyBtn.textContent = "Скопировано";
-        setTimeout(() => {
-          copyBtn.textContent = prev;
-        }, 1800);
-      }).catch(() => {});
-    });
-  }
+  await Promise.all([
+    syncPlatformRelease({
+      endpointUrl: "https://update.flow.mdsdev.ru/latest.json",
+      filenameForVersion: (ver) => `URTK-Flow-Setup-${ver}.exe`,
+      onVerified: ({ ver, dlHref, expectedFilename, sizeMb, shaHex }) => {
+        document.querySelectorAll("[data-release-version]").forEach((el) => {
+          el.textContent = ver;
+        });
+        if (sizeMb) {
+          document.querySelectorAll("[data-release-size]").forEach((el) => {
+            el.textContent = sizeMb;
+          });
+        }
+        document.querySelectorAll("[data-release-sha256]").forEach((el) => {
+          el.textContent = shaHex;
+        });
+        document.querySelectorAll("a[data-release-download]").forEach((a) => {
+          a.setAttribute("href", dlHref);
+          a.setAttribute("download", expectedFilename);
+        });
+      },
+    }),
+    syncPlatformRelease({
+      endpointUrl: "https://update.flow.mdsdev.ru/latest-android.json",
+      filenameForVersion: (ver) => `URTK-Flow-${ver}.apk`,
+      onVerified: ({ ver, dlHref, expectedFilename, sizeMb, shaHex }) => {
+        document.querySelectorAll("[data-android-version]").forEach((el) => {
+          el.textContent = ver;
+        });
+        if (sizeMb) {
+          document.querySelectorAll("[data-android-size]").forEach((el) => {
+            el.textContent = sizeMb;
+          });
+        }
+        document.querySelectorAll("[data-android-sha256]").forEach((el) => {
+          el.textContent = shaHex;
+        });
+        document.querySelectorAll("a[data-android-download]").forEach((a) => {
+          a.setAttribute("href", dlHref);
+          a.setAttribute("download", expectedFilename);
+        });
+      },
+    }),
+  ]);
+
+  const bindCopySha = (btnId, codeId) => {
+    const copyBtn = document.getElementById(btnId);
+    const shaEl = document.getElementById(codeId);
+    if (copyBtn && shaEl && navigator.clipboard) {
+      copyBtn.addEventListener("click", () => {
+        navigator.clipboard.writeText((shaEl.textContent || "").trim()).then(() => {
+          const prev = copyBtn.textContent;
+          copyBtn.textContent = "Скопировано";
+          setTimeout(() => {
+            copyBtn.textContent = prev;
+          }, 1800);
+        }).catch(() => {});
+      });
+    }
+  };
+  bindCopySha("copy-sha256", "release-sha256");
+  bindCopySha("copy-android-sha256", "android-sha256");
 })();

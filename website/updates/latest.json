@@ -1,10 +1,10 @@
 {
-    "version":  "1.4.1",
-    "publishedAt":  "2026-11-25",
-    "notes":  "Улучшен переход к консультации из расписания: плавный свайп раздела на «Мои» с пустой строкой поиска, плавная прокрутка до преподавателя и единичная подсветка карточки.",
-    "downloadUrl":  "https://flow.mdsdev.ru/downloads/URTK-Flow-Setup-1.4.1.exe",
-    "sha256":  "68ec69be7efcb94ed7a0b26d3d7123aee6bcd5a40992c6bc476cfa75a013a693",
-    "sizeBytes":  3752854,
-    "signature":  "a8420ade1e4394cbff0ffbbfafb836d887197018d30b18627e6699aa7d9ff560847c2c49924cf3064081589d7bd972135371b5231218569e1b2891a4c1b5f203",
-    "signatureV2":  "8c5af9fe614b182c49873fbbe2af71a5bea01fdd795d3ec6af98a261ccd4995ab6ca63fd39fc981548b34f9509b0e6adb611637041b7545c1e7e8aedb8f25808"
+  "version": "1.4.2",
+  "publishedAt": "2026-12-11T08:10:00Z",
+  "notes": "Мелкие изменения",
+  "downloadUrl": "https://flow.mdsdev.ru/downloads/URTK-Flow-Setup-1.4.2.exe",
+  "sha256": "cbd5abaa90e671c5fa15ac3a9951bdca0e0cf9c983c69ead41d64a10373848de",
+  "sizeBytes": 3746735,
+  "signature": "aab8ee3e40deb2efc6b4d87a7b552c4f5a87357bee05c8e81b326700b5b26eeb62b78c04614d784a7998c2c76a94fc1555d9e339f37a4a172020107e2cee230d",
+  "signatureV2": "619a7b9e64a85f7af895090bbb9e5a56513b26dd48a5d430daf5c382d32fb447565a5e56d6d17892a3a1657dba4ac83e29969b107bf7ea06dc030339f42a0707"
 }

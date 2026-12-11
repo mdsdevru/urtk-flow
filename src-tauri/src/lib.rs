@@ -14,11 +14,13 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, Manager, State, WindowEvent,
+    WindowEvent,
 };
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
@@ -515,6 +517,17 @@ fn get_app_version() -> String {
 }
 
 #[tauri::command]
+fn get_platform() -> &'static str {
+    if cfg!(target_os = "android") {
+        "android"
+    } else if cfg!(target_os = "ios") {
+        "ios"
+    } else {
+        "desktop"
+    }
+}
+
+#[tauri::command]
 fn get_autostart_status() -> bool {
     autostart::is_enabled()
 }
@@ -539,6 +552,7 @@ async fn check_for_updates(app: AppHandle) -> Result<UpdateCheckResult, String> 
     Ok(result)
 }
 
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
 async fn download_and_install_update(
     app: AppHandle,
@@ -566,6 +580,35 @@ async fn download_and_install_update(
     });
 
     Ok(())
+}
+
+#[cfg(target_os = "android")]
+#[tauri::command]
+async fn download_and_install_update(
+    app: AppHandle,
+    manifest: UpdateManifest,
+) -> Result<(), String> {
+    if !updater::is_newer_version(updater::current_version(), &manifest.version) {
+        return Err(format!(
+            "Версия {} не новее текущей ({}).",
+            manifest.version,
+            updater::current_version()
+        ));
+    }
+    let dl_url = updater::validate_download_url(&manifest.download_url)?;
+    updater::verify_release_signature_v2(
+        updater::TRUSTED_RELEASE_PUBLIC_KEY_HEX,
+        &manifest.version,
+        &manifest.published_at,
+        &manifest.notes,
+        &manifest.sha256,
+        manifest.size_bytes,
+        dl_url.as_str(),
+        &manifest.signature_v2,
+    )?;
+    app.opener()
+        .open_url(dl_url.as_str(), None::<&str>)
+        .map_err(|e| format!("Не удалось открыть загрузку APK: {e}"))
 }
 
 #[tauri::command]
@@ -607,9 +650,19 @@ async fn save_settings(
 ) -> Result<SyncPayload, String> {
     let mut settings = sanitize_settings(settings);
 
-    let current_reg = autostart::is_enabled();
-    if settings.autostart != current_reg {
-        settings.autostart = autostart::set_enabled(settings.autostart)?;
+    if settings.autostart {
+        #[cfg(not(debug_assertions))]
+        {
+            settings.autostart = autostart::set_enabled(true)?;
+        }
+        #[cfg(debug_assertions)]
+        {
+            if !autostart::is_enabled() {
+                settings.autostart = autostart::set_enabled(true)?;
+            }
+        }
+    } else if autostart::is_enabled() {
+        settings.autostart = autostart::set_enabled(false)?;
     }
 
     if let Some((lx, ly)) = widgets::current_widget_position(&app) {
@@ -657,11 +710,14 @@ async fn save_settings(
         payload
     };
 
-    if let Some(main_win) = app.get_webview_window("main") {
-        widgets::apply_main_window_chrome(&main_win, &settings.theme);
-    }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        if let Some(main_win) = app.get_webview_window("main") {
+            widgets::apply_main_window_chrome(&main_win, &settings.theme);
+        }
 
-    widgets::sync_widget_window(&app, &settings.widget)?;
+        widgets::sync_widget_window(&app, &settings.widget)?;
+    }
     let _ = app.emit("urtk-state-updated", &payload);
 
     Ok(payload)
@@ -672,11 +728,12 @@ fn send_test_notification(app: AppHandle) -> Result<(), String> {
     app.notification()
         .builder()
         .title("URTK Flow")
-        .body("Уведомления Windows работают! Вы будете получать сводки по консультациям и изменениям расписания.")
+        .body("Уведомления работают! Вы будете получать сводки по консультациям и изменениям расписания.")
         .show()
         .map_err(|e| e.to_string())
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn show_main_window(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
@@ -696,35 +753,40 @@ pub fn run() {
                 .app_data_dir()
                 .expect("failed to resolve app data dir");
             let db = Database::new(app_dir).expect("failed to init sqlite db");
+            #[allow(unused_mut)]
             let mut initial_settings = sanitize_settings(db.load_settings());
-            initial_settings.autostart = autostart::is_enabled();
+            initial_settings.autostart = autostart::ensure_current_exe_if_enabled();
             app.manage(AppState { db: Mutex::new(db) });
 
+            #[allow(unused_variables)]
             let is_boot_autostart = autostart::launched_via_autostart();
 
-            if let Some(main_win) = app.get_webview_window("main") {
-                widgets::apply_main_window_chrome(&main_win, &initial_settings.theme);
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            {
+                if let Some(main_win) = app.get_webview_window("main") {
+                    widgets::apply_main_window_chrome(&main_win, &initial_settings.theme);
 
-                // Intercept Alt+F4 / taskbar CloseRequested so main window hides cleanly to tray
-                let win_for_close = main_win.clone();
-                main_win.on_window_event(move |event| {
-                    if let WindowEvent::CloseRequested { api, .. } = event {
-                        api.prevent_close();
-                        let _ = win_for_close.hide();
+                    // Intercept Alt+F4 / taskbar CloseRequested so main window hides cleanly to tray
+                    let win_for_close = main_win.clone();
+                    main_win.on_window_event(move |event| {
+                        if let WindowEvent::CloseRequested { api, .. } = event {
+                            api.prevent_close();
+                            let _ = win_for_close.hide();
+                        }
+                    });
+
+                    if is_boot_autostart && initial_settings.start_minimized_on_boot {
+                        let _ = main_win.hide();
+                    } else {
+                        let _ = main_win.show();
+                        let _ = main_win.unminimize();
+                        let _ = main_win.set_focus();
                     }
-                });
-
-                if is_boot_autostart && initial_settings.start_minimized_on_boot {
-                    let _ = main_win.hide();
-                } else {
-                    let _ = main_win.show();
-                    let _ = main_win.unminimize();
-                    let _ = main_win.set_focus();
                 }
-            }
 
-            if initial_settings.widget.enabled {
-                let _ = widgets::sync_widget_window(app.handle(), &initial_settings.widget);
+                if initial_settings.widget.enabled {
+                    let _ = widgets::sync_widget_window(app.handle(), &initial_settings.widget);
+                }
             }
 
             // 1. Background schedule/consultation sync & morning summary scheduler
@@ -809,66 +871,70 @@ pub fn run() {
                 }
             });
 
-            let show_item =
-                MenuItem::with_id(app, "show", "Открыть URTK Flow", true, None::<&str>)?;
-            let widget_item = MenuItem::with_id(
-                app,
-                "toggle_widget",
-                "Показать / скрыть виджет",
-                true,
-                None::<&str>,
-            )?;
-            let sync_item =
-                MenuItem::with_id(app, "sync_now", "Обновить данные", true, None::<&str>)?;
-            let quit_item = MenuItem::with_id(app, "quit", "Выйти", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show_item, &widget_item, &sync_item, &quit_item])?;
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            {
+                let show_item =
+                    MenuItem::with_id(app, "show", "Открыть URTK Flow", true, None::<&str>)?;
+                let widget_item = MenuItem::with_id(
+                    app,
+                    "toggle_widget",
+                    "Показать / скрыть виджет",
+                    true,
+                    None::<&str>,
+                )?;
+                let sync_item =
+                    MenuItem::with_id(app, "sync_now", "Обновить данные", true, None::<&str>)?;
+                let quit_item = MenuItem::with_id(app, "quit", "Выйти", true, None::<&str>)?;
+                let menu =
+                    Menu::with_items(app, &[&show_item, &widget_item, &sync_item, &quit_item])?;
 
-            if let Some(icon) = app.default_window_icon().cloned() {
-                let _ = TrayIconBuilder::new()
-                    .icon(icon)
-                    .tooltip("URTK Flow")
-                    .menu(&menu)
-                    .show_menu_on_left_click(false)
-                    .on_tray_icon_event(|tray, event| {
-                        if let TrayIconEvent::Click {
-                            button: MouseButton::Left,
-                            button_state: MouseButtonState::Up,
-                            ..
-                        } = event
-                        {
-                            show_main_window(tray.app_handle());
-                        }
-                    })
-                    .on_menu_event(|app, event| match event.id.as_ref() {
-                        "show" => show_main_window(app),
-                        "toggle_widget" => {
-                            let state = app.state::<AppState>();
-                            let next_opt = state.db.lock().ok().and_then(|db| {
-                                let mut s = sanitize_settings(db.load_settings());
-                                s.widget.enabled = !s.widget.enabled;
-                                db.save_settings(&s).ok()?;
-                                let mut payload = db.load_cached_payload()?;
-                                payload.settings = s.clone();
-                                let _ = db.save_cached_payload(&payload);
-                                Some((s, payload))
-                            });
-                            if let Some((s, payload)) = next_opt {
-                                let _ = widgets::sync_widget_window(app, &s.widget);
-                                let _ = app.emit("urtk-state-updated", &payload);
+                if let Some(icon) = app.default_window_icon().cloned() {
+                    let _ = TrayIconBuilder::new()
+                        .icon(icon)
+                        .tooltip("URTK Flow")
+                        .menu(&menu)
+                        .show_menu_on_left_click(false)
+                        .on_tray_icon_event(|tray, event| {
+                            if let TrayIconEvent::Click {
+                                button: MouseButton::Left,
+                                button_state: MouseButtonState::Up,
+                                ..
+                            } = event
+                            {
+                                show_main_window(tray.app_handle());
                             }
-                        }
-                        "sync_now" => {
-                            let h = app.clone();
-                            tauri::async_runtime::spawn(async move {
-                                let _ = run_sync_cycle(&h, None).await;
-                            });
-                        }
-                        "quit" => {
-                            app.exit(0);
-                        }
-                        _ => {}
-                    })
-                    .build(app);
+                        })
+                        .on_menu_event(|app, event| match event.id.as_ref() {
+                            "show" => show_main_window(app),
+                            "toggle_widget" => {
+                                let state = app.state::<AppState>();
+                                let next_opt = state.db.lock().ok().and_then(|db| {
+                                    let mut s = sanitize_settings(db.load_settings());
+                                    s.widget.enabled = !s.widget.enabled;
+                                    db.save_settings(&s).ok()?;
+                                    let mut payload = db.load_cached_payload()?;
+                                    payload.settings = s.clone();
+                                    let _ = db.save_cached_payload(&payload);
+                                    Some((s, payload))
+                                });
+                                if let Some((s, payload)) = next_opt {
+                                    let _ = widgets::sync_widget_window(app, &s.widget);
+                                    let _ = app.emit("urtk-state-updated", &payload);
+                                }
+                            }
+                            "sync_now" => {
+                                let h = app.clone();
+                                tauri::async_runtime::spawn(async move {
+                                    let _ = run_sync_cycle(&h, None).await;
+                                });
+                            }
+                            "quit" => {
+                                app.exit(0);
+                            }
+                            _ => {}
+                        })
+                        .build(app);
+                }
             }
 
             Ok(())
@@ -876,6 +942,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             open_external_url,
             get_app_version,
+            get_platform,
             get_autostart_status,
             set_autostart,
             check_for_updates,

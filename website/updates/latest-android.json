@@ -1,0 +1,10 @@
+{
+  "version": "1.4.2",
+  "publishedAt": "2026-12-11T08:10:00Z",
+  "notes": "Мелкие изменения",
+  "downloadUrl": "https://flow.mdsdev.ru/downloads/URTK-Flow-1.4.2.apk",
+  "sha256": "8e9902e19793c4aa9e464f44efddf0aacf84520ae315f8ecfd5a63a9834cbde5",
+  "sizeBytes": 18452065,
+  "signature": "a95d653f8e06e6e56c38e7d290790e444fa292cca266bc8bb24fcf37f14e2005f960a0aa1af672e6a783bd041ca580de386e6f5c41b1cd466c653a0d1f8c7809",
+  "signatureV2": "007668a92b886091ffca719566c6c07d75690ec1b1eecca7cd0d84e7db5e11ec3b40a76e874c2fd7bac3240db3beeae89912e4f494d738ca7f8b5454b26fc800"
+}

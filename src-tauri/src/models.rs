@@ -123,6 +123,10 @@ impl Default for NotificationSettings {
     }
 }
 
+#[cfg(target_os = "android")]
+pub const DEFAULT_UPDATE_ENDPOINT: &str = "https://update.flow.mdsdev.ru/latest-android.json";
+
+#[cfg(not(target_os = "android"))]
 pub const DEFAULT_UPDATE_ENDPOINT: &str = "https://update.flow.mdsdev.ru/latest.json";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

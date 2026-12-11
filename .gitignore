@@ -43,3 +43,10 @@ website/yandex_*.html
 *.njsproj
 *.sln
 *.sw?
+
+# Android build outputs & signing
+*.apk
+*.aab
+*.jks
+*.keystore
+keystore.properties

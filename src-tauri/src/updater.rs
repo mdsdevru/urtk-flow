@@ -87,7 +87,12 @@ pub fn validate_manifest_url(raw: &str) -> Result<reqwest::Url, String> {
     if url.host_str() != Some(ALLOWED_MANIFEST_HOST) {
         return Err("Недоверенный домен сервера обновлений.".into());
     }
-    if url.path() != "/latest.json" || url.query().is_some() || url.fragment().is_some() {
+    #[cfg(target_os = "android")]
+    let valid_path = url.path() == "/latest-android.json";
+    #[cfg(not(target_os = "android"))]
+    let valid_path = url.path() == "/latest.json";
+
+    if !valid_path || url.query().is_some() || url.fragment().is_some() {
         return Err("Недопустимый путь манифеста обновлений.".into());
     }
     Ok(url)
@@ -117,8 +122,13 @@ pub fn validate_download_url(raw: &str) -> Result<reqwest::Url, String> {
         return Err("Недоверенный домен загрузки установщика.".into());
     }
     let path = url.path();
+    #[cfg(target_os = "android")]
+    let valid_ext = path.ends_with(".apk");
+    #[cfg(not(target_os = "android"))]
+    let valid_ext = path.ends_with(".exe");
+
     if !path.starts_with("/downloads/")
-        || !path.ends_with(".exe")
+        || !valid_ext
         || path.contains("..")
         || url.query().is_some()
         || url.fragment().is_some()
@@ -208,8 +218,13 @@ fn build_pinned_client(
         attempt.follow()
     });
 
+    #[cfg(target_os = "android")]
+    let ua = format!("URTK-Flow/{} (Android)", current_version());
+    #[cfg(not(target_os = "android"))]
+    let ua = format!("URTK-Flow/{} (Windows; x64)", current_version());
+
     let mut builder = reqwest::Client::builder()
-        .user_agent(format!("URTK-Flow/{} (Windows; x64)", current_version()))
+        .user_agent(ua)
         .connect_timeout(std::time::Duration::from_secs(10))
         .timeout(std::time::Duration::from_secs(timeout_secs))
         .redirect(policy);
@@ -304,6 +319,7 @@ async fn check_updates_inner(
 /// Streams the installer into a private per-user updates directory, enforces strict
 /// anti-downgrade, HTTPS host pinning, PE header validation, exact byte size, SHA-256,
 /// and Ed25519 V2 signature verification over the actual downloaded bytes.
+#[cfg(any(test, not(target_os = "android")))]
 pub async fn download_verified_installer<F>(
     manifest: &UpdateManifest,
     updates_dir: &Path,
@@ -323,6 +339,7 @@ where
     .await
 }
 
+#[cfg(any(test, not(target_os = "android")))]
 async fn download_verified_installer_inner<F>(
     manifest: &UpdateManifest,
     current_ver: &str,
@@ -545,6 +562,7 @@ where
 
 /// Launches the verified NSIS installer in passive in-place update mode (`/P /UPDATE /R`)
 /// after verifying its canonical path resides strictly inside `expected_dir`.
+#[cfg(any(test, not(target_os = "android")))]
 pub fn launch_installer_and_exit(installer_path: &Path, expected_dir: &Path) -> Result<(), String> {
     let canon_dir = std::fs::canonicalize(expected_dir)
         .map_err(|e| format!("Не удалось проверить каталог обновлений: {e}"))?;

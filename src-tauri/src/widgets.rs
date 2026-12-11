@@ -1,11 +1,18 @@
 use crate::models::WidgetConfig;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use crate::AppState;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::sync::atomic::{AtomicI8, AtomicU64, Ordering};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+#[cfg(any(target_os = "android", target_os = "ios"))]
+use tauri::AppHandle;
 
 pub const WIDGET_LABEL: &str = "widget-main";
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 static MOVE_SEQ: AtomicU64 = AtomicU64::new(0);
 // -1 = unset, 0 = unpinned, 1 = pinned
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 static LAST_PIN_MODE: AtomicI8 = AtomicI8::new(-1);
 
 #[cfg(target_os = "windows")]
@@ -206,6 +213,7 @@ pub fn pin_window_to_desktop(window: &tauri::WebviewWindow, pin_to_desktop: bool
 pub fn pin_window_to_desktop(_window: &tauri::WebviewWindow, _pin_to_desktop: bool) {}
 
 /// Read the current live logical position of the widget window if it exists.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn current_widget_position(app: &AppHandle) -> Option<(f64, f64)> {
     let win = app.get_webview_window(WIDGET_LABEL)?;
     let pos = win.outer_position().ok()?;
@@ -218,8 +226,14 @@ pub fn current_widget_position(app: &AppHandle) -> Option<(f64, f64)> {
     Some((lx, ly))
 }
 
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub fn current_widget_position(_app: &AppHandle) -> Option<(f64, f64)> {
+    None
+}
+
 /// Synchronizes the desktop widget window cleanly using hide/show lifecycle,
 /// persistent screen coordinates, and Win+D-proof Windows 7 Gadget pinning.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn sync_widget_window(app: &AppHandle, config: &WidgetConfig) -> Result<(), String> {
     if !config.enabled {
         if let Some(win) = app.get_webview_window(WIDGET_LABEL) {
@@ -345,5 +359,10 @@ pub fn sync_widget_window(app: &AppHandle, config: &WidgetConfig) -> Result<(), 
 
     let _ = win.show();
     pin_window_to_desktop(&win, config.pin_to_desktop);
+    Ok(())
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub fn sync_widget_window(_app: &AppHandle, _config: &WidgetConfig) -> Result<(), String> {
     Ok(())
 }
