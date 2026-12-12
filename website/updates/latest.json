@@ -1,10 +1,10 @@
 {
-  "version": "1.4.2",
-  "publishedAt": "2026-12-11T08:10:00Z",
+  "version": "1.4.3",
+  "publishedAt": "2026-12-12T19:28:00Z",
   "notes": "Мелкие изменения",
-  "downloadUrl": "https://flow.mdsdev.ru/downloads/URTK-Flow-Setup-1.4.2.exe",
-  "sha256": "cbd5abaa90e671c5fa15ac3a9951bdca0e0cf9c983c69ead41d64a10373848de",
-  "sizeBytes": 3746735,
-  "signature": "aab8ee3e40deb2efc6b4d87a7b552c4f5a87357bee05c8e81b326700b5b26eeb62b78c04614d784a7998c2c76a94fc1555d9e339f37a4a172020107e2cee230d",
-  "signatureV2": "619a7b9e64a85f7af895090bbb9e5a56513b26dd48a5d430daf5c382d32fb447565a5e56d6d17892a3a1657dba4ac83e29969b107bf7ea06dc030339f42a0707"
+  "downloadUrl": "https://flow.mdsdev.ru/downloads/URTK-Flow-Setup-1.4.3.exe",
+  "sha256": "aa522d3bdc91be3117dfc6348ab3e909130eaddc8fa2b6610c5230423cd28f18",
+  "sizeBytes": 3750853,
+  "signature": "485441e7cb425d64fe960751313b76a4a7cfd6b1d11c7454dfd1d3f6f0383ec476d898e90ab2079005b95bc053edb7d8181afecca5514c08cc0a482366bda609",
+  "signatureV2": "592abc456377162bb58456e12e3ed85e9431d4aeef10b6fa23847c3d0f3c3647b7f7bcb18365b0315f424b4b4a6fd0eee1f1bdba0841e005630dc00e8d9c1208"
 }

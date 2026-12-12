@@ -742,9 +742,26 @@ fn show_main_window(app: &AppHandle) {
     }
 }
 
+#[cfg(any(test, not(any(target_os = "android", target_os = "ios"))))]
+fn should_focus_on_second_instance(args: &[String]) -> bool {
+    !args.iter().any(|arg| arg == "--autostart")
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    #[allow(unused_mut)]
+    let mut builder = tauri::Builder::default();
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if should_focus_on_second_instance(&args) {
+                show_main_window(app);
+            }
+        }));
+    }
+
+    builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
@@ -1054,5 +1071,14 @@ mod security_tests {
         let diff = detect_schedule_changes(&prev, &next);
         assert_eq!(diff.len(), 1);
         assert!(diff[0].contains("26.11.2026"));
+    }
+
+    #[test]
+    fn second_instance_focus_policy_skips_autostart_flag() {
+        assert!(should_focus_on_second_instance(&["urtk-flow.exe".into()]));
+        assert!(!should_focus_on_second_instance(&[
+            "urtk-flow.exe".into(),
+            "--autostart".into()
+        ]));
     }
 }
