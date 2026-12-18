@@ -51,7 +51,7 @@ try {
             continue;
         }
 
-        $snapFile = cache_dir() . '/sched_snap_' . hash('sha256', $key) . '.json';
+        $snapFile = cache_dir() . '/sched_snap_v2_' . hash('sha256', $key) . '.json';
         $prevSched = null;
         if (is_file($snapFile) && !is_link($snapFile)) {
             $raw = @file_get_contents($snapFile);

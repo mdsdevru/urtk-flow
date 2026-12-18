@@ -50,3 +50,9 @@ website/yandex_*.html
 *.jks
 *.keystore
 keystore.properties
+
+# Standalone iOS project & generated build outputs
+DebtFlow-iOS/
+release-out/
+src-tauri/gen/
+metrics_config.php

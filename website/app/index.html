@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>URTK Flow — Расписание пар и консультации УРТК онлайн</title>
     <meta
@@ -21,7 +21,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="/app/icons/icon-180.png" />
     <link rel="icon" type="image/png" href="/app/icons/icon-192.png" />
     <link rel="manifest" href="/app/manifest.webmanifest" />
-    <link rel="stylesheet" href="/app/app.css?v=12" />
+    <link rel="stylesheet" href="/app/app.css?v=13" />
   </head>
   <body class="theme-dark">
     <div class="ios-shell">
@@ -70,11 +70,17 @@
 
         <!-- Live Bell Status Card -->
         <div class="glass-card bell-bar" id="bell-bar">
-          <div class="bell-left">
-            <span class="bell-dot"></span>
-            <span id="bell-date">—</span>
+          <div class="bell-top">
+            <div class="bell-left">
+              <span class="bell-dot"></span>
+              <span id="bell-date">—</span>
+            </div>
+            <span class="bell-right tabular" id="bell-status">—</span>
           </div>
-          <span class="bell-right tabular" id="bell-status">—</span>
+          <div class="bell-sub hidden" id="bell-sub"></div>
+          <div class="bell-progress hidden" id="bell-progress">
+            <div class="bell-progress-fill" id="bell-progress-fill"></div>
+          </div>
         </div>
 
         <!-- Error notice -->
@@ -92,7 +98,10 @@
           <div id="sched-diff-slot"></div>
           <div id="sched-drive-slot"></div>
           <div id="multi-group-bar" class="multi-bar hidden"></div>
-          <div class="day-strip" id="day-strip"></div>
+          <div class="day-strip-row">
+            <div class="day-strip" id="day-strip"></div>
+            <button type="button" class="day-today-btn hidden" id="btn-jump-today">Сегодня</button>
+          </div>
           <div class="card-stack" id="lesson-list"></div>
 
           <div class="glass-card bells-box">
@@ -206,6 +215,28 @@
               <div class="lt-sub">Десктоп-приложение с виджетом</div>
             </a>
           </div>
+
+          <div class="glass-card settings-card" id="materials-groups-card">
+            <div class="sc-head">
+              <span>Группы и папки ДО</span>
+              <span class="badge-blue tabular" id="do-groups-count">0</span>
+            </div>
+            <div class="course-pills" id="do-course-pills">
+              <button type="button" class="g-chip active" data-docourse="all">Все</button>
+              <button type="button" class="g-chip" data-docourse="1">1 курс</button>
+              <button type="button" class="g-chip" data-docourse="2">2 курс</button>
+              <button type="button" class="g-chip" data-docourse="3">3 курс</button>
+              <button type="button" class="g-chip" data-docourse="4">4 курс</button>
+            </div>
+            <input
+              type="search"
+              id="do-group-search"
+              class="glass-input compact"
+              placeholder="Поиск группы или специальности..."
+              autocomplete="off"
+            />
+            <div class="do-group-grid" id="do-group-list"></div>
+          </div>
         </section>
 
         <!-- TAB 4: SETTINGS & GROUP -->
@@ -296,6 +327,24 @@
             </div>
           </div>
 
+          <div class="glass-card settings-card" id="telemetry-settings-card">
+            <div class="sc-head">
+              <span>Анонимная статистика</span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked="true"
+                id="btn-telemetry-toggle"
+                class="ios-switch"
+              >
+                <span class="ios-switch-thumb"></span>
+              </button>
+            </div>
+            <p class="sc-note">
+              Отправляет только платформу, версию и выбранную группу (без ФИО и сырого IP) для развития URTK Flow.
+            </p>
+          </div>
+
           <div class="glass-card settings-card">
             <div class="sc-head">
               <span>Установка на iPhone</span>
@@ -348,6 +397,6 @@
       <div class="toast hidden" id="toast"></div>
     </div>
 
-    <script src="/app/app.js?v=12"></script>
+    <script src="/app/app.js?v=13"></script>
   </body>
 </html>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -42,7 +42,10 @@ import {
   CompareGroupSource,
   computeBellStatus,
   computeDayComparison,
+  detectGapBeforeLesson,
   formatDateRu,
+  getEkbNow,
+  getLessonProgressState,
   mergeCompareDates,
   pickUpcomingDayIdx,
   teacherNamesMatch,
@@ -69,6 +72,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   },
   widget: {
     enabled: false,
+    showNowNext: true,
     showTomorrowSchedule: true,
     showWeekSchedule: false,
     showConsultations: true,
@@ -83,6 +87,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   autostart: false,
   startMinimizedOnBoot: true,
   autoUpdateCheck: true,
+  silentAutoUpdate: true,
+  telemetryEnabled: true,
   updateEndpoint: "https://update.flow.mdsdev.ru/latest.json",
 };
 
@@ -175,7 +181,7 @@ function MainApp() {
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [now, setNow] = useState(new Date());
+  const [now, setNow] = useState(() => getEkbNow());
 
   const [consultFilter, setConsultFilter] = useState<"mine" | "active" | "all">("active");
   const [teacherQuery, setTeacherQuery] = useState("");
@@ -186,14 +192,20 @@ function MainApp() {
   const [groupQuery, setGroupQuery] = useState("");
   const [extraGroupQuery, setExtraGroupQuery] = useState("");
   const [courseFilter, setCourseFilter] = useState<string>("all");
+  const [doSearch, setDoSearch] = useState("");
+  const [doCourse, setDoCourse] = useState<string>("all");
+  const [bellMode, setBellMode] = useState<"regular" | "monday">(() =>
+    getEkbNow().getDay() === 1 ? "monday" : "regular"
+  );
   const [selectedDayIdx, setSelectedDayIdx] = useState(0);
   // "primary" | "compare" | <extraGroupName>
   const [scheduleViewKey, setScheduleViewKey] = useState<string>("primary");
   const [compareDate, setCompareDate] = useState<string>("");
 
   // App version & auto-updater state
-  const [appVersion, setAppVersion] = useState("1.4.0");
+  const [appVersion, setAppVersion] = useState("");
   const [updateCheck, setUpdateCheck] = useState<UpdateCheckResult | null>(null);
+  const [updateReadyVersion, setUpdateReadyVersion] = useState<string | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateError, setUpdateError] = useState<string | null>(null);
   const [updateProgress, setUpdateProgress] = useState<UpdateProgress | null>(null);
@@ -202,13 +214,22 @@ function MainApp() {
   const [isCompact, setIsCompact] = useState(() =>
     typeof window !== "undefined" ? window.innerWidth < 768 : false
   );
+  const toastTimerRef = useRef<number | null>(null);
+  const opacityTimerRef = useRef<number | null>(null);
 
   const isMobileRuntime = platform === "android" || platform === "ios";
   const isMobileUi = isMobileRuntime || isCompact;
 
   const showToast = (msg: string) => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
     setToast(msg);
-    setTimeout(() => setToast(null), 2800);
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 3000);
   };
 
   const applyPayload = (payload: SyncPayload, resetDayIdx = false) => {
@@ -238,35 +259,53 @@ function MainApp() {
   };
 
   useEffect(() => {
+    let cancelled = false;
     const onResize = () => setIsCompact(window.innerWidth < 768);
     window.addEventListener("resize", onResize);
-    const clockTimer = setInterval(() => setNow(new Date()), 20_000);
+    const clockTimer = setInterval(() => setNow(getEkbNow()), 20_000);
     let unlistenAvail: (() => void) | undefined;
+    let unlistenReady: (() => void) | undefined;
     let unlistenProg: (() => void) | undefined;
     let unlistenState: (() => void) | undefined;
 
     listen<UpdateCheckResult>("urtk-update-available", (ev) => {
-      setUpdateCheck(ev.payload);
+      if (!cancelled) setUpdateCheck(ev.payload);
     }).then((fn) => {
-      unlistenAvail = fn;
+      if (cancelled) fn();
+      else unlistenAvail = fn;
+    });
+
+    listen<UpdateCheckResult>("urtk-update-ready", (ev) => {
+      if (cancelled) return;
+      setUpdateCheck(ev.payload);
+      const readyVer = ev.payload.manifest?.version ?? null;
+      setUpdateReadyVersion(readyVer);
+      if (readyVer) {
+        showToast(`Обновление v${readyVer} загружено в фоне и готово к установке`);
+      }
+    }).then((fn) => {
+      if (cancelled) fn();
+      else unlistenReady = fn;
     });
 
     listen<UpdateProgress>("urtk-update-progress", (ev) => {
-      setUpdateProgress(ev.payload);
+      if (!cancelled) setUpdateProgress(ev.payload);
     }).then((fn) => {
-      unlistenProg = fn;
+      if (cancelled) fn();
+      else unlistenProg = fn;
     });
 
     listen<SyncPayload>("urtk-state-updated", (ev) => {
-      applyPayload(ev.payload, false);
+      if (!cancelled) applyPayload(ev.payload, false);
     }).then((fn) => {
-      unlistenState = fn;
+      if (cancelled) fn();
+      else unlistenState = fn;
     });
 
     (async () => {
       try {
         const p = await invoke<string>("get_platform");
-        if (p === "android" || p === "ios" || p === "desktop") {
+        if (!cancelled && (p === "android" || p === "ios" || p === "desktop")) {
           setPlatform(p);
           document.documentElement.dataset.platform = p;
         }
@@ -281,23 +320,29 @@ function MainApp() {
       }
       try {
         const ver = await invoke<string>("get_app_version");
-        setAppVersion(ver);
+        if (!cancelled) setAppVersion(ver);
       } catch {
         // fallback version
       }
       try {
         const cached = await invoke<SyncPayload>("get_cached_data");
-        applyPayload(cached, true);
+        if (!cancelled) applyPayload(cached, true);
       } catch {
         // No cache yet
       }
-      await syncAll();
+      if (!cancelled) {
+        await syncAll();
+      }
     })();
 
     return () => {
+      cancelled = true;
       window.removeEventListener("resize", onResize);
       clearInterval(clockTimer);
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+      if (opacityTimerRef.current !== null) window.clearTimeout(opacityTimerRef.current);
       if (unlistenAvail) unlistenAvail();
+      if (unlistenReady) unlistenReady();
       if (unlistenProg) unlistenProg();
       if (unlistenState) unlistenState();
     };
@@ -628,6 +673,20 @@ function MainApp() {
     });
   }, [data, groupQuery, courseFilter]);
 
+  const doFilteredGroups = useMemo(() => {
+    const list = data?.groups ?? [];
+    const q = doSearch.trim().toLowerCase();
+    return list.filter((g) => {
+      if (doCourse !== "all" && g.course !== doCourse) return false;
+      if (!q) return true;
+      return (
+        g.name.toLowerCase().includes(q) ||
+        g.specialtyName.toLowerCase().includes(q) ||
+        g.course.includes(q)
+      );
+    });
+  }, [data, doSearch, doCourse]);
+
   const myActiveCount = useMemo(
     () =>
       (data?.consultations ?? []).filter(
@@ -823,7 +882,11 @@ function MainApp() {
                     className="flex items-center justify-between text-[11px] font-semibold"
                     style={{ color: "var(--accent-text)" }}
                   >
-                    <span>Доступно обновление</span>
+                    <span>
+                      {updateReadyVersion && updateReadyVersion === updateCheck.manifest.version
+                        ? "Готово к установке"
+                        : "Доступно обновление"}
+                    </span>
                     <ArrowDownCircle className="w-3.5 h-3.5" />
                   </div>
                   <div className="text-[12.5px] font-semibold tabular">
@@ -868,21 +931,31 @@ function MainApp() {
         >
           {error && (
             <div
-              className="lg-card p-3.5 text-xs flex items-center justify-between"
+              className="lg-card p-3.5 text-xs flex items-center justify-between gap-3"
               style={{ borderColor: "rgba(255, 69, 58, 0.45)", color: "var(--red)" }}
             >
-              <span>Ошибка: {error}</span>
-              <button onClick={() => setError(null)} className="underline cursor-pointer ml-3">
-                Скрыть
-              </button>
+              <span className="truncate">Ошибка: {error}</span>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  onClick={() => syncAll()}
+                  className="px-2.5 py-1 rounded-full lg-capsule font-semibold cursor-pointer"
+                  style={{ color: "var(--text-primary)" }}
+                >
+                  Повторить
+                </button>
+                <button onClick={() => setError(null)} className="underline cursor-pointer">
+                  Скрыть
+                </button>
+              </div>
             </div>
           )}
 
           {toast && (
             <div
               className={`fixed right-4 left-4 sm:left-auto sm:right-5 z-50 lg-capsule rounded-full px-4 py-2 text-xs font-medium flex items-center justify-center sm:justify-start gap-2 ${
-                isMobileUi ? "bottom-22" : "bottom-5"
+                isMobileUi ? "" : "bottom-5"
               }`}
+              style={isMobileUi ? { bottom: "calc(82px + env(safe-area-inset-bottom))" } : undefined}
             >
               <Check className="w-3.5 h-3.5 shrink-0" style={{ color: "var(--green)" }} />
               <span className="truncate">{toast}</span>
@@ -942,28 +1015,49 @@ function MainApp() {
               </div>
 
               {/* Live Bell Status Bar */}
-              <div className="lg-card px-4 py-3 flex items-center justify-between gap-3 text-[13px]">
-                <div className="flex items-center gap-2.5" style={{ color: "var(--text-secondary)" }}>
+              <div className="lg-card px-4 py-3 space-y-2 text-[13px]">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0" style={{ color: "var(--text-secondary)" }}>
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{
+                        background: bellStatus.active ? "var(--green)" : "var(--text-tertiary)",
+                      }}
+                    />
+                    <span className="capitalize truncate">
+                      {now.toLocaleDateString("ru-RU", {
+                        weekday: "long",
+                        day: "numeric",
+                        month: "long",
+                      })}
+                    </span>
+                  </div>
                   <span
-                    className="w-2 h-2 rounded-full shrink-0"
-                    style={{
-                      background: bellStatus.active ? "var(--green)" : "var(--text-tertiary)",
-                    }}
-                  />
-                  <span className="capitalize">
-                    {now.toLocaleDateString("ru-RU", {
-                      weekday: "long",
-                      day: "numeric",
-                      month: "long",
-                    })}
+                    className="font-semibold tabular shrink-0"
+                    style={{ color: bellStatus.active ? "var(--green)" : "var(--text-secondary)" }}
+                  >
+                    {bellStatus.text}
                   </span>
                 </div>
-                <span
-                  className="font-semibold tabular"
-                  style={{ color: bellStatus.active ? "var(--green)" : "var(--text-secondary)" }}
-                >
-                  {bellStatus.text}
-                </span>
+                {bellStatus.subText && (
+                  <div className="text-[11.5px] truncate" style={{ color: "var(--text-secondary)" }}>
+                    {bellStatus.subText}
+                  </div>
+                )}
+                {bellStatus.progressPercent !== null && (
+                  <div
+                    className="h-1 rounded-full overflow-hidden"
+                    style={{ background: "var(--border-subtle)" }}
+                  >
+                    <div
+                      className="h-full rounded-full transition-all"
+                      style={{
+                        width: `${bellStatus.progressPercent}%`,
+                        background: "var(--green)",
+                      }}
+                    />
+                  </div>
+                )}
               </div>
 
               {/* Multi-Group Switcher & Compare Strip */}
@@ -1302,35 +1396,53 @@ function MainApp() {
                 </>
               ) : visibleScheduleDays.length > 0 ? (
                 <>
-                  <div className="flex gap-2 overflow-x-auto pb-1">
-                    {visibleScheduleDays.map((d, idx) => {
-                      const active = safeDayIdx === idx;
-                      const isToday = d.date === formatDateRu(now);
+                  <div className="flex items-center gap-2">
+                    <div className="flex flex-1 gap-2 overflow-x-auto pb-1">
+                      {visibleScheduleDays.map((d, idx) => {
+                        const active = safeDayIdx === idx;
+                        const isToday = d.date === formatDateRu(now);
+                        return (
+                          <button
+                            key={d.date + idx}
+                            onClick={() => setSelectedDayIdx(idx)}
+                            className={`px-4 py-2 rounded-[16px] text-xs font-medium shrink-0 transition cursor-pointer ${
+                              active ? "lg-accent-pill" : "lg-capsule"
+                            }`}
+                          >
+                            <div className="flex items-center gap-1.5">
+                              <span>{d.weekday}</span>
+                              {isToday && (
+                                <span
+                                  className="w-1.5 h-1.5 rounded-full"
+                                  style={{ background: active ? "#fff" : "var(--green)" }}
+                                />
+                              )}
+                            </div>
+                            <div className="text-[10.5px] tabular opacity-75 mt-0.5">{d.date}</div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {(() => {
+                      const todayIdx = visibleScheduleDays.findIndex(
+                        (d) => d.date === formatDateRu(now)
+                      );
+                      if (todayIdx < 0 || todayIdx === safeDayIdx) return null;
                       return (
                         <button
-                          key={d.date + idx}
-                          onClick={() => setSelectedDayIdx(idx)}
-                          className={`px-4 py-2 rounded-[16px] text-xs font-medium shrink-0 transition cursor-pointer ${
-                            active ? "lg-accent-pill" : "lg-capsule"
-                          }`}
+                          type="button"
+                          onClick={() => setSelectedDayIdx(todayIdx)}
+                          className="lg-capsule px-3 py-2 rounded-full text-xs font-semibold shrink-0 cursor-pointer"
+                          style={{ color: "var(--accent-text)" }}
                         >
-                          <div className="flex items-center gap-1.5">
-                            <span>{d.weekday}</span>
-                            {isToday && (
-                              <span
-                                className="w-1.5 h-1.5 rounded-full"
-                                style={{ background: active ? "#fff" : "var(--green)" }}
-                              />
-                            )}
-                          </div>
-                          <div className="text-[10.5px] tabular opacity-75 mt-0.5">{d.date}</div>
+                          Сегодня
                         </button>
                       );
-                    })}
+                    })()}
                   </div>
 
                   <div className="space-y-2.5">
-                    {(activeDay?.lessons ?? []).map((lesson, idx) => {
+                    {(activeDay?.lessons ?? []).map((lesson, idx, dayLessons) => {
                       const isRunning =
                         effectiveViewKey === "primary" &&
                         isSelectedDayToday &&
@@ -1340,17 +1452,38 @@ function MainApp() {
                         isSelectedDayToday &&
                         !isRunning &&
                         bellStatus.nextPairNumber === lesson.pairNumber;
+                      const progressState = getLessonProgressState(
+                        lesson,
+                        isSelectedDayToday,
+                        now
+                      );
+                      const isFinished = progressState === "finished" && !isRunning;
+                      const gap = detectGapBeforeLesson(dayLessons, idx);
                       const teacherConsult = !isTeacherMode
                         ? findConsultationForTeacher(lesson.teacher)
                         : undefined;
 
                       return (
-                        <div
-                          key={idx}
-                          className={`lg-card lg-card-interactive p-4 flex items-center justify-between gap-4 ${
-                            isRunning ? "lg-lesson-active" : isNext ? "lg-lesson-next" : ""
-                          }`}
-                        >
+                        <div key={idx} className="space-y-2">
+                          {gap && (
+                            <div className="flex justify-center">
+                              <span
+                                className="px-3 py-1 rounded-full text-[11px] font-medium tabular"
+                                style={{
+                                  background: "var(--row-bg)",
+                                  border: "1px solid var(--border-subtle)",
+                                  color: "var(--text-secondary)",
+                                }}
+                              >
+                                Окно · {gap.missingPairs.join(", ")} пара ({gap.fromTime}–{gap.toTime})
+                              </span>
+                            </div>
+                          )}
+                          <div
+                            className={`lg-card p-4 flex items-center justify-between gap-4 ${
+                              isRunning ? "lg-lesson-active" : isNext ? "lg-lesson-next" : ""
+                            } ${isFinished ? "opacity-55" : ""}`}
+                          >
                           <div className="flex items-center gap-3.5 min-w-0">
                             <div
                               className="w-11 h-11 rounded-[14px] flex flex-col items-center justify-center shrink-0 tabular"
@@ -1442,6 +1575,7 @@ function MainApp() {
                             </span>
                           </div>
                         </div>
+                        </div>
                       );
                     })}
                   </div>
@@ -1463,33 +1597,52 @@ function MainApp() {
                 </div>
               )}
 
-              {/* Bells */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                {[
-                  { title: "Звонки · Понедельник", list: data?.bellsMonday ?? [] },
-                  { title: "Звонки · Вт–Сб", list: data?.bellsRegular ?? [] },
-                ].map((group) => (
-                  <div key={group.title} className="lg-card p-4 space-y-2.5">
-                    <div className="flex items-center gap-2 text-[13px] font-semibold">
-                      <Clock className="w-4 h-4" style={{ color: "var(--accent)" }} />
-                      <span>{group.title}</span>
-                    </div>
-                    <div className="space-y-1.5 text-xs tabular">
-                      {group.list.map((b) => (
-                        <div
-                          key={b.pairNumber}
-                          className="flex items-center justify-between py-1.5 px-3 rounded-xl"
-                          style={{ background: "var(--row-bg)" }}
-                        >
-                          <span className="font-medium">{b.pairNumber} пара</span>
-                          <span style={{ color: "var(--text-secondary)" }}>
-                            {b.part1} · {b.part2}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
+              {/* Bells (compact single card with day toggle) */}
+              <div className="lg-card p-4 space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 text-[13px] font-semibold">
+                    <Clock className="w-4 h-4" style={{ color: "var(--accent)" }} />
+                    <span>Расписание звонков</span>
                   </div>
-                ))}
+                  <div className="lg-capsule rounded-full p-1 flex items-center text-[11.5px]">
+                    {(
+                      [
+                        ["regular", "Вт–Сб"],
+                        ["monday", "Пн"],
+                      ] as const
+                    ).map(([mode, label]) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => setBellMode(mode)}
+                        className={`px-3 py-0.5 rounded-full font-medium transition cursor-pointer ${
+                          bellMode === mode ? "lg-accent-pill" : ""
+                        }`}
+                        style={
+                          bellMode === mode ? undefined : { color: "var(--text-secondary)" }
+                        }
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs tabular">
+                  {(bellMode === "monday" ? data?.bellsMonday ?? [] : data?.bellsRegular ?? []).map(
+                    (b) => (
+                      <div
+                        key={b.pairNumber}
+                        className="flex items-center justify-between py-1.5 px-3 rounded-xl"
+                        style={{ background: "var(--row-bg)" }}
+                      >
+                        <span className="font-medium">{b.pairNumber} пара</span>
+                        <span style={{ color: "var(--text-secondary)" }}>
+                          {b.part1} · {b.part2}
+                        </span>
+                      </div>
+                    )
+                  )}
+                </div>
               </div>
             </div>
           )}
@@ -1566,6 +1719,7 @@ function MainApp() {
                     <ConsultationCard
                       key={item.teacherName}
                       item={item}
+                      isTeacherMode={isTeacherMode}
                       flashing={flashingTeacher === item.teacherName}
                       onTogglePin={() => togglePinTeacher(item.teacherName)}
                     />
@@ -1643,7 +1797,7 @@ function MainApp() {
                   <button
                     key={link.title}
                     onClick={() => safeOpenExternal(link.url)}
-                    className="lg-card lg-card-interactive p-4 text-left space-y-2 cursor-pointer"
+                    className="lg-card p-4 text-left space-y-2 cursor-pointer transition hover:brightness-105"
                   >
                     <div className="flex items-center justify-between">
                       <BookOpen className="w-4 h-4" style={{ color: "var(--accent)" }} />
@@ -1663,11 +1817,39 @@ function MainApp() {
               </div>
 
               <div className="lg-card p-4 space-y-3">
-                <div className="text-[13.5px] font-semibold">
-                  Все группы УРТК ({data?.groups.length ?? 0})
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-[13.5px] font-semibold">
+                    Все группы УРТК ({doFilteredGroups.length})
+                  </div>
+                  <div className="flex items-center gap-1 flex-wrap">
+                    {["all", "1", "2", "3", "4"].map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => setDoCourse(c)}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-medium cursor-pointer ${
+                          doCourse === c ? "lg-accent-pill" : "lg-capsule"
+                        }`}
+                      >
+                        {c === "all" ? "Все" : `${c} курс`}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="relative">
+                  <Search
+                    className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2"
+                    style={{ color: "var(--text-tertiary)" }}
+                  />
+                  <input
+                    value={doSearch}
+                    onChange={(e) => setDoSearch(e.target.value)}
+                    placeholder="Поиск группы или специальности..."
+                    className="lg-input w-full pl-9 pr-3 py-2 rounded-full text-xs"
+                  />
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-96 overflow-y-auto pr-1">
-                  {(data?.groups ?? []).map((g) => {
+                  {doFilteredGroups.map((g) => {
                     const active = g.name === settings.selectedGroup;
                     return (
                       <div
@@ -1743,6 +1925,7 @@ function MainApp() {
 
                   {(
                     [
+                      ["showNowNext", "Сейчас и далее (текущая и следующая пара)"],
                       ["showBellTimer", "Таймер до звонка"],
                       ["showTomorrowSchedule", "Ближайший учебный день"],
                       ["showWeekSchedule", "Неделя с переключением дней"],
@@ -1822,16 +2005,25 @@ function MainApp() {
                     </div>
                     <input
                       type="range"
-                      min={0.35}
+                      min={0.55}
                       max={0.92}
-                      step={0.03}
-                      value={settings.widget.opacity}
-                      onChange={(e) =>
-                        persistSettings({
+                      step={0.01}
+                      value={Math.min(0.92, Math.max(0.55, settings.widget.opacity))}
+                      onChange={(e) => {
+                        const val = parseFloat(e.target.value);
+                        const nextSettings: AppSettings = {
                           ...settings,
-                          widget: { ...settings.widget, opacity: parseFloat(e.target.value) },
-                        })
-                      }
+                          widget: { ...settings.widget, opacity: val },
+                        };
+                        setSettings(nextSettings);
+                        if (opacityTimerRef.current !== null) {
+                          window.clearTimeout(opacityTimerRef.current);
+                        }
+                        opacityTimerRef.current = window.setTimeout(() => {
+                          opacityTimerRef.current = null;
+                          persistSettings(nextSettings);
+                        }, 150);
+                      }}
                       className="lg-slider"
                     />
                   </div>
@@ -2115,52 +2307,75 @@ function MainApp() {
                   </button>
                 </div>
 
-                {(
-                  [
-                    ["enabled", isMobileUi ? "Включить уведомления" : "Включить push-уведомления Windows"],
-                    ["morningSummary", "Утренняя сводка пар и консультаций"],
-                    ["onNewConsultation", "Уведомлять о новой консультации"],
-                    ["onScheduleChange", "Уведомлять об изменении расписания"],
-                  ] as const
-                ).map(([key, label]) => (
-                  <div
-                    key={key}
-                    className="flex items-center justify-between py-2.5 px-3.5 rounded-[14px]"
-                    style={{ background: "var(--row-bg)" }}
-                  >
-                    <span className="text-[12.5px]">{label}</span>
-                    <GlassSwitch
-                      checked={settings.notifications[key]}
-                      onChange={(val) =>
-                        persistSettings({
-                          ...settings,
-                          notifications: { ...settings.notifications, [key]: val },
-                        })
-                      }
-                    />
-                  </div>
-                ))}
-
                 <div
                   className="flex items-center justify-between py-2.5 px-3.5 rounded-[14px]"
                   style={{ background: "var(--row-bg)" }}
                 >
-                  <span className="text-[12.5px]">Время утренней сводки</span>
-                  <input
-                    type="time"
-                    value={settings.notifications.morningTime}
-                    onChange={(e) =>
+                  <span className="text-[12.5px]">
+                    {isMobileRuntime
+                      ? "Включить уведомления"
+                      : "Включить push-уведомления Windows"}
+                  </span>
+                  <GlassSwitch
+                    checked={settings.notifications.enabled}
+                    onChange={(val) =>
                       persistSettings({
                         ...settings,
-                        notifications: {
-                          ...settings.notifications,
-                          morningTime: e.target.value,
-                        },
+                        notifications: { ...settings.notifications, enabled: val },
                       })
                     }
-                    className="lg-input px-3 py-1 rounded-full text-xs tabular"
                   />
                 </div>
+
+                {!isMobileRuntime && (
+                  <>
+                    {(
+                      [
+                        ["morningSummary", "Утренняя сводка пар и консультаций"],
+                        ["onNewConsultation", "Уведомлять о новой консультации"],
+                        ["onScheduleChange", "Уведомлять об изменении расписания"],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <div
+                        key={key}
+                        className="flex items-center justify-between py-2.5 px-3.5 rounded-[14px]"
+                        style={{ background: "var(--row-bg)" }}
+                      >
+                        <span className="text-[12.5px]">{label}</span>
+                        <GlassSwitch
+                          checked={settings.notifications[key]}
+                          onChange={(val) =>
+                            persistSettings({
+                              ...settings,
+                              notifications: { ...settings.notifications, [key]: val },
+                            })
+                          }
+                        />
+                      </div>
+                    ))}
+
+                    <div
+                      className="flex items-center justify-between py-2.5 px-3.5 rounded-[14px]"
+                      style={{ background: "var(--row-bg)" }}
+                    >
+                      <span className="text-[12.5px]">Время утренней сводки</span>
+                      <input
+                        type="time"
+                        value={settings.notifications.morningTime}
+                        onChange={(e) =>
+                          persistSettings({
+                            ...settings,
+                            notifications: {
+                              ...settings.notifications,
+                              morningTime: e.target.value,
+                            },
+                          })
+                        }
+                        className="lg-input px-3 py-1 rounded-full text-xs tabular"
+                      />
+                    </div>
+                  </>
+                )}
               </div>
 
               {/* System, Background Sync & Autostart */}
@@ -2287,6 +2502,40 @@ function MainApp() {
                   />
                 </div>
 
+                {!isMobileRuntime && (
+                  <div
+                    className="flex items-center justify-between gap-3 py-2.5 px-3.5 rounded-[14px]"
+                    style={{ background: "var(--row-bg)" }}
+                  >
+                    <div>
+                      <div className="text-[12.5px]">Тихая фоновая предзагрузка обновлений</div>
+                      <div className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
+                        Скачивает и проверяет установщик заранее, чтобы применить его в один клик
+                      </div>
+                    </div>
+                    <GlassSwitch
+                      checked={settings.silentAutoUpdate}
+                      onChange={(val) => persistSettings({ ...settings, silentAutoUpdate: val })}
+                    />
+                  </div>
+                )}
+
+                <div
+                  className="flex items-center justify-between gap-3 py-2.5 px-3.5 rounded-[14px]"
+                  style={{ background: "var(--row-bg)" }}
+                >
+                  <div>
+                    <div className="text-[12.5px]">Анонимная статистика использования</div>
+                    <div className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
+                      Только платформа, версия и выбранная группа (без ФИО и сырого IP)
+                    </div>
+                  </div>
+                  <GlassSwitch
+                    checked={settings.telemetryEnabled}
+                    onChange={(val) => persistSettings({ ...settings, telemetryEnabled: val })}
+                  />
+                </div>
+
                 <div
                   className="flex items-center justify-between py-2.5 px-3.5 rounded-[14px] text-xs"
                   style={{ background: "var(--row-bg)" }}
@@ -2333,15 +2582,9 @@ function MainApp() {
                       <Check className="w-3.5 h-3.5" style={{ color: "var(--green)" }} />
                       <span>Установлена последняя версия (v{updateCheck.currentVersion})</span>
                     </span>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="tabular" style={{ color: "var(--text-tertiary)" }}>
-                        {updateCheck.checkedAt}
-                      </span>
-                      <GitHubReleaseButton
-                        version={updateCheck.currentVersion}
-                        title={`Полный список изменений v${updateCheck.currentVersion} на GitHub`}
-                      />
-                    </div>
+                    <span className="tabular" style={{ color: "var(--text-tertiary)" }}>
+                      {updateCheck.checkedAt}
+                    </span>
                   </div>
                 )}
 
@@ -2378,7 +2621,12 @@ function MainApp() {
                           disabled={installingUpdate}
                           className="lg-accent-pill px-4 py-1.5 rounded-full text-xs font-semibold cursor-pointer disabled:opacity-60 shrink-0"
                         >
-                          {installingUpdate ? "Обновление..." : "Скачать и установить"}
+                          {installingUpdate
+                            ? "Обновление..."
+                            : updateReadyVersion &&
+                              updateReadyVersion === updateCheck.manifest.version
+                            ? "Перезапустить и обновить"
+                            : "Скачать и установить"}
                         </button>
                       </div>
                     </div>
@@ -2472,17 +2720,19 @@ function MainApp() {
 
 function ConsultationCard({
   item,
+  isTeacherMode,
   flashing,
   onTogglePin,
 }: {
   item: TeacherConsultations;
+  isTeacherMode: boolean;
   flashing?: boolean;
   onTogglePin: () => void;
 }) {
   return (
     <div
       data-consult-teacher={item.teacherName}
-      className={`lg-card lg-card-interactive p-4 space-y-3 ${
+      className={`lg-card p-4 space-y-3 ${
         flashing ? "lg-consult-flash-once" : ""
       }`}
       style={
@@ -2501,7 +2751,7 @@ function ConsultationCard({
                 Закреплён
               </span>
             )}
-            {item.isMyTeacher && (
+            {!isTeacherMode && item.isMyTeacher && (
               <span
                 className="px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0"
                 style={{ background: "var(--accent-soft)", color: "var(--accent-text)" }}

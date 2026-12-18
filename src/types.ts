@@ -52,6 +52,7 @@ export interface BellSlot {
 
 export interface WidgetConfig {
   enabled: boolean;
+  showNowNext: boolean;
   showTomorrowSchedule: boolean;
   showWeekSchedule: boolean;
   showConsultations: boolean;
@@ -87,6 +88,8 @@ export interface AppSettings {
   autostart: boolean;
   startMinimizedOnBoot: boolean;
   autoUpdateCheck: boolean;
+  silentAutoUpdate: boolean;
+  telemetryEnabled: boolean;
   updateEndpoint: string;
 }
 

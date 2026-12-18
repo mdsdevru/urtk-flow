@@ -15,6 +15,7 @@ import { AppSettings, SyncPayload } from "../types";
 import {
   computeBellStatus,
   formatDateRu,
+  getEkbNow,
   pickUpcomingDayIdx,
   shortWeekday,
 } from "../utils/schedule";
@@ -31,7 +32,7 @@ export function WidgetView({
   isPreview = false,
 }: WidgetViewProps) {
   const [liveData, setLiveData] = useState<SyncPayload | null>(null);
-  const [now, setNow] = useState(new Date());
+  const [now, setNow] = useState(() => getEkbNow());
   const [weekDayIdx, setWeekDayIdx] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshNotice, setRefreshNotice] = useState<{
@@ -78,7 +79,7 @@ export function WidgetView({
     try {
       const payload = await invoke<SyncPayload>("sync_all", { groupOverride: null });
       setLiveData(payload);
-      setNow(new Date());
+      setNow(getEkbNow());
 
       const nextScheduleSig = JSON.stringify(payload.schedule ?? []);
       const nextConsultSig = JSON.stringify(payload.consultations ?? []);
@@ -99,19 +100,25 @@ export function WidgetView({
   };
 
   useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 20_000);
+    const t = setInterval(() => setNow(getEkbNow()), 20_000);
     if (isPreview) return () => clearInterval(t);
 
+    let cancelled = false;
     load();
     let unlisten: (() => void) | undefined;
     listen<SyncPayload>("urtk-state-updated", (event) => {
-      setLiveData(event.payload);
+      if (!cancelled) setLiveData(event.payload);
     }).then((fn) => {
-      unlisten = fn;
+      if (cancelled) {
+        fn();
+      } else {
+        unlisten = fn;
+      }
     });
 
     const r = setInterval(load, 60_000);
     return () => {
+      cancelled = true;
       clearInterval(t);
       clearInterval(r);
       if (noticeTimerRef.current !== null) {
@@ -128,7 +135,8 @@ export function WidgetView({
 
   const isLight = effectiveSettings?.theme === "light";
   const cfg = effectiveSettings?.widget;
-  const opacity = cfg?.opacity ?? 0.72;
+  const opacity = Math.min(0.92, Math.max(0.55, cfg?.opacity ?? 0.72));
+  const showNowNext = cfg?.showNowNext ?? true;
   const showBellTimer = cfg?.showBellTimer ?? true;
   const showTomorrow = cfg?.showTomorrowSchedule ?? true;
   const showWeek = cfg?.showWeekSchedule ?? false;
@@ -163,18 +171,19 @@ export function WidgetView({
 
   const isNextDayToday = nextDay?.date === formatDateRu(now);
   const selectedWeekDay = scheduleDays[Math.min(weekDayIdx, Math.max(0, scheduleDays.length - 1))];
-  const noBlocksEnabled = !showBellTimer && !showTomorrow && !showWeek && !showConsultations;
+  const noBlocksEnabled =
+    !showNowNext && !showBellTimer && !showTomorrow && !showWeek && !showConsultations;
 
   const handleDrag = (e: MouseEvent<HTMLDivElement>) => {
     if (isPreview || e.button !== 0) return;
     const target = e.target as HTMLElement;
-    if (target.closest("button")) return;
+    if (target.closest("button, a")) return;
     getCurrentWindow().startDragging();
   };
 
   const bgGradient = isLight
-    ? `linear-gradient(155deg, rgba(255, 255, 255, ${opacity}) 0%, rgba(240, 244, 252, ${Math.max(0.32, opacity - 0.12)}) 100%)`
-    : `linear-gradient(155deg, rgba(32, 36, 46, ${opacity}) 0%, rgba(18, 20, 27, ${Math.min(0.92, opacity + 0.06)}) 100%)`;
+    ? `linear-gradient(155deg, rgba(255, 255, 255, ${opacity}) 0%, rgba(240, 244, 252, ${Math.max(0.45, opacity - 0.1)}) 100%)`
+    : `linear-gradient(155deg, rgba(28, 32, 42, ${opacity}) 0%, rgba(16, 18, 25, ${Math.min(0.94, opacity + 0.08)}) 100%)`;
 
   return (
     <div
@@ -201,11 +210,21 @@ export function WidgetView({
       {/* Minimal Apple Widget Header */}
       <div className="flex items-center justify-between shrink-0 cursor-move">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="text-[13px] font-semibold tracking-[-0.01em] truncate">
+          <button
+            type="button"
+            disabled={isPreview}
+            onClick={() => {
+              if (!isPreview) invoke("open_main_window").catch(() => {});
+            }}
+            title={isPreview ? undefined : "Открыть главное окно URTK Flow"}
+            className={`text-[13px] font-semibold tracking-[-0.01em] truncate transition ${
+              isPreview ? "" : "hover:opacity-75 cursor-pointer"
+            }`}
+          >
             {activeTargetName || "URTK Flow"}
-          </span>
+          </button>
           <span
-            className="text-[11px] capitalize"
+            className="text-[11.5px] capitalize shrink-0"
             style={{ color: "var(--text-secondary)" }}
           >
             {now.toLocaleDateString("ru-RU", { weekday: "short", day: "numeric", month: "short" })}
@@ -224,9 +243,7 @@ export function WidgetView({
               onClick={handleManualRefresh}
               disabled={refreshing}
               title={refreshing ? "Обновление..." : "Обновить расписание"}
-              className={`w-6 h-6 rounded-full flex items-center justify-center lg-hover transition cursor-pointer disabled:cursor-wait ${
-                refreshing ? "opacity-100" : "opacity-0 group-hover:opacity-100"
-              }`}
+              className="w-6 h-6 rounded-full flex items-center justify-center lg-hover opacity-75 hover:opacity-100 transition cursor-pointer disabled:cursor-wait"
               style={{ color: "var(--text-secondary)" }}
             >
               <RefreshCw className={`w-3 h-3 ${refreshing ? "animate-spin" : ""}`} />
@@ -286,6 +303,54 @@ export function WidgetView({
           </div>
         )}
 
+        {showNowNext && bellStatus.active && (bellStatus.currentSubject || bellStatus.nextSubject) && (
+          <div
+            className="rounded-2xl px-3 py-2.5 space-y-1.5"
+            style={{
+              background: "var(--row-bg)",
+              border: "1px solid var(--border-subtle)",
+            }}
+          >
+            <div className="flex items-center justify-between gap-2 text-[11.5px]">
+              <span className="font-semibold" style={{ color: "var(--accent-text)" }}>
+                {bellStatus.currentSubject ? "Сейчас" : "Далее"}
+              </span>
+              <span className="tabular font-medium" style={{ color: "var(--text-secondary)" }}>
+                {bellStatus.text}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[12px] font-medium truncate">
+                {bellStatus.currentSubject || bellStatus.nextSubject}
+              </span>
+              {(bellStatus.currentRoom || bellStatus.nextRoom) && (
+                <span className="text-[11.5px] font-semibold tabular shrink-0" style={{ color: "var(--text-secondary)" }}>
+                  ауд. {bellStatus.currentRoom || bellStatus.nextRoom}
+                </span>
+              )}
+            </div>
+            {bellStatus.progressPercent !== null && (
+              <div
+                className="h-1 rounded-full overflow-hidden"
+                style={{ background: "var(--border-subtle)" }}
+              >
+                <div
+                  className="h-full rounded-full transition-all"
+                  style={{
+                    width: `${bellStatus.progressPercent}%`,
+                    background: "var(--green)",
+                  }}
+                />
+              </div>
+            )}
+            {bellStatus.subText && (
+              <div className="text-[11.5px] truncate" style={{ color: "var(--text-secondary)" }}>
+                {bellStatus.subText}
+              </div>
+            )}
+          </div>
+        )}
+
         {showBellTimer && (
           <div
             className="rounded-2xl px-3 py-2 flex items-center justify-between gap-2"
@@ -327,31 +392,29 @@ export function WidgetView({
                 </span>
               </div>
               {nextDay && (
-                <span className="text-[10.5px] tabular" style={{ color: "var(--text-tertiary)" }}>
+                <span className="text-[11.5px] tabular" style={{ color: "var(--text-tertiary)" }}>
                   {nextDay.lessons.length} пар
                 </span>
               )}
             </div>
 
             {nextDay && nextDay.lessons.length > 0 ? (
-              <div className="space-y-1.5">
+              <div className="divide-y" style={{ borderColor: "var(--border-subtle)" }}>
                 {nextDay.lessons.map((l, idx) => {
                   const isRunning =
                     isNextDayToday && bellStatus.activePairNumber === l.pairNumber;
                   return (
                     <div
                       key={idx}
-                      className="flex items-center justify-between gap-2 py-1 px-2 rounded-xl"
+                      className="flex items-center justify-between gap-2 py-1.5 px-1.5 first:pt-0.5 last:pb-0.5 rounded-lg"
                       style={{
-                        background: "var(--pill-bg)",
-                        border: isRunning
-                          ? "1px solid rgba(48, 209, 88, 0.45)"
-                          : "1px solid transparent",
+                        borderColor: "var(--border-subtle)",
+                        background: isRunning ? "rgba(48, 209, 88, 0.12)" : "transparent",
                       }}
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <span
-                          className="w-5 h-5 rounded-md text-[10.5px] font-semibold tabular flex items-center justify-center shrink-0"
+                          className="w-5 h-5 rounded-md text-[11.5px] font-semibold tabular flex items-center justify-center shrink-0"
                           style={{
                             background: isRunning
                               ? "rgba(48, 209, 88, 0.22)"
@@ -364,7 +427,7 @@ export function WidgetView({
                         <div className="min-w-0">
                           <div className="text-[11.5px] font-medium truncate">{l.subject}</div>
                           <div
-                            className="text-[10px] tabular truncate"
+                            className="text-[11.5px] tabular truncate"
                             style={{ color: "var(--text-secondary)" }}
                           >
                             {l.timeStart}–{l.timeEnd}
@@ -379,7 +442,7 @@ export function WidgetView({
                         </div>
                       </div>
                       <span
-                        className="text-[10.5px] font-medium tabular shrink-0 px-1.5 py-0.5 rounded-md"
+                        className="text-[11.5px] font-medium tabular shrink-0 px-1.5 py-0.5 rounded-md"
                         style={{ color: "var(--text-secondary)" }}
                       >
                         {l.room || "—"}
@@ -389,7 +452,7 @@ export function WidgetView({
                 })}
               </div>
             ) : (
-              <p className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
+              <p className="text-[11.5px]" style={{ color: "var(--text-secondary)" }}>
                 {isTeacherMode
                   ? "Выберите преподавателя в Настройках"
                   : "Выберите группу в Настройках"}
@@ -407,13 +470,13 @@ export function WidgetView({
             }}
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11.5px] font-semibold">Неделя</span>
+              <span className="text-[11.5px] font-semibold shrink-0">Неделя</span>
               <div className="flex gap-1 overflow-x-auto">
                 {scheduleDays.map((d, i) => (
                   <button
                     key={d.date + i}
                     onClick={() => setWeekDayIdx(i)}
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-medium tabular shrink-0 transition cursor-pointer ${
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-medium tabular shrink-0 transition cursor-pointer ${
                       weekDayIdx === i ? "lg-accent-pill" : ""
                     }`}
                     style={
@@ -422,26 +485,26 @@ export function WidgetView({
                         : { background: "var(--pill-bg)", color: "var(--text-secondary)" }
                     }
                   >
-                    {shortWeekday(d.weekday)}
+                    {shortWeekday(d.weekday)} {d.date.slice(0, 5)}
                   </button>
                 ))}
               </div>
             </div>
 
             {selectedWeekDay && selectedWeekDay.lessons.length > 0 ? (
-              <div className="space-y-1">
+              <div className="divide-y" style={{ borderColor: "var(--border-subtle)" }}>
                 {selectedWeekDay.lessons.map((l, idx) => (
                   <div
                     key={idx}
-                    className="flex items-center justify-between gap-2 text-[11px] py-1 px-2 rounded-xl"
-                    style={{ background: "var(--pill-bg)" }}
+                    className="flex items-center justify-between gap-2 text-[11.5px] py-1.5 px-1 first:pt-0.5 last:pb-0.5"
+                    style={{ borderColor: "var(--border-subtle)" }}
                   >
                     <span className="truncate">
                       <span className="tabular opacity-60 mr-1.5">{l.pairNumber}.</span>
                       {l.subject}
                     </span>
                     <span
-                      className="text-[10px] tabular shrink-0"
+                      className="text-[11.5px] tabular shrink-0"
                       style={{ color: "var(--text-secondary)" }}
                     >
                       {l.room || "—"}
@@ -450,7 +513,7 @@ export function WidgetView({
                 ))}
               </div>
             ) : (
-              <p className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
+              <p className="text-[11.5px]" style={{ color: "var(--text-secondary)" }}>
                 Нет пар на выбранный день
               </p>
             )}
@@ -470,44 +533,58 @@ export function WidgetView({
                 <MessageSquareText className="w-3.5 h-3.5" style={{ color: "var(--green)" }} />
                 <span>Консультации</span>
               </div>
-              <span className="text-[10.5px] tabular" style={{ color: "var(--text-tertiary)" }}>
+              <span className="text-[11.5px] tabular" style={{ color: "var(--text-tertiary)" }}>
                 {myConsultations.length}
               </span>
             </div>
 
             {myConsultations.length > 0 ? (
-              <div className="space-y-1.5">
+              <div className="divide-y" style={{ borderColor: "var(--border-subtle)" }}>
                 {myConsultations.slice(0, 5).map((c) => (
                   <div
                     key={c.teacherName}
-                    className="p-2 rounded-xl space-y-1"
-                    style={{ background: "var(--pill-bg)" }}
+                    className="py-1.5 first:pt-0.5 last:pb-0.5 space-y-1"
+                    style={{ borderColor: "var(--border-subtle)" }}
                   >
-                    <div className="flex items-center gap-1.5 text-[11px] font-medium truncate">
+                    <div className="flex items-center gap-1.5 text-[11.5px] font-medium truncate">
                       {c.isPinned && (
                         <Pin className="w-2.5 h-2.5 shrink-0" style={{ color: "var(--amber)" }} />
                       )}
                       <span className="truncate">{c.teacherName}</span>
                     </div>
-                    {c.slots.map((s, i) => (
-                      <div
-                        key={i}
-                        className="flex items-center justify-between text-[10px] tabular"
-                        style={{ color: "var(--text-secondary)" }}
-                      >
-                        <span>
-                          {shortWeekday(s.weekday)} {s.date.slice(0, 5)} · {s.time}
-                        </span>
-                        <span className="font-semibold" style={{ color: "var(--accent-text)" }}>
-                          {s.location.startsWith("http") ? "Онлайн" : s.location}
-                        </span>
-                      </div>
-                    ))}
+                    {c.slots.map((s, i) => {
+                      const isOnline = /^https?:\/\//i.test(s.location);
+                      return (
+                        <div
+                          key={i}
+                          className="flex items-center justify-between gap-2 text-[11.5px] tabular"
+                          style={{ color: "var(--text-secondary)" }}
+                        >
+                          <span>
+                            {shortWeekday(s.weekday)} {s.date.slice(0, 5)} · {s.time}
+                          </span>
+                          {isOnline && !isPreview ? (
+                            <button
+                              type="button"
+                              onClick={() => invoke("open_external_url", { url: s.location }).catch(() => {})}
+                              className="font-semibold hover:underline cursor-pointer shrink-0"
+                              style={{ color: "var(--accent-text)" }}
+                            >
+                              Онлайн ↗
+                            </button>
+                          ) : (
+                            <span className="font-semibold shrink-0" style={{ color: "var(--accent-text)" }}>
+                              {isOnline ? "Онлайн" : s.location}
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 ))}
               </div>
             ) : (
-              <p className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
+              <p className="text-[11.5px]" style={{ color: "var(--text-secondary)" }}>
                 Закрепите преподавателей или выберите группу
               </p>
             )}

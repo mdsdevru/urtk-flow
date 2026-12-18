@@ -8,9 +8,12 @@ use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 #[cfg(any(target_os = "android", target_os = "ios"))]
 use tauri::AppHandle;
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub const WIDGET_LABEL: &str = "widget-main";
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 static MOVE_SEQ: AtomicU64 = AtomicU64::new(0);
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+static RESIZE_SEQ: AtomicU64 = AtomicU64::new(0);
 // -1 = unset, 0 = unpinned, 1 = pinned
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 static LAST_PIN_MODE: AtomicI8 = AtomicI8::new(-1);
@@ -49,7 +52,7 @@ pub fn apply_main_window_chrome(window: &tauri::WebviewWindow, theme: &str) {
     let _ = window_vibrancy::apply_acrylic(window, tint);
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(all(not(target_os = "windows"), not(any(target_os = "android", target_os = "ios"))))]
 pub fn apply_main_window_chrome(_window: &tauri::WebviewWindow, _theme: &str) {}
 
 /// Locate the exact Desktop Shell host HWND that owns `SHELLDLL_DefView`
@@ -117,6 +120,7 @@ unsafe fn find_desktop_shell_owner() -> windows_sys::Win32::Foundation::HWND {
 /// - When `pin_to_desktop == false`: detaches GWLP_HWNDPARENT (sets owner to 0) and restores
 ///   WS_MINIMIZEBOX so it behaves like a normal floating window and minimizes normally on Win+D.
 #[cfg(target_os = "windows")]
+#[allow(dead_code)]
 fn configure_desktop_gadget_hwnd(window: &tauri::WebviewWindow, pin_to_desktop: bool) {
     use windows_sys::Win32::Graphics::Dwm::{
         DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
@@ -180,7 +184,7 @@ fn configure_desktop_gadget_hwnd(window: &tauri::WebviewWindow, pin_to_desktop: 
     }
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(all(not(target_os = "windows"), not(any(target_os = "android", target_os = "ios"))))]
 fn configure_desktop_gadget_hwnd(_window: &tauri::WebviewWindow, _pin_to_desktop: bool) {}
 
 #[cfg(target_os = "windows")]
@@ -209,7 +213,7 @@ pub fn pin_window_to_desktop(window: &tauri::WebviewWindow, pin_to_desktop: bool
     }
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(all(not(target_os = "windows"), not(any(target_os = "android", target_os = "ios"))))]
 pub fn pin_window_to_desktop(_window: &tauri::WebviewWindow, _pin_to_desktop: bool) {}
 
 /// Read the current live logical position of the widget window if it exists.
@@ -334,13 +338,20 @@ pub fn sync_widget_window(app: &AppHandle, config: &WidgetConfig) -> Result<(), 
                 let scale = win_clone.scale_factor().unwrap_or(1.0);
                 let lw = size.width as f64 / scale;
                 let lh = size.height as f64 / scale;
-                let state = app_clone.state::<AppState>();
-                if let Ok(db) = state.db.lock() {
-                    let mut s = db.load_settings();
-                    s.widget.width = lw;
-                    s.widget.height = lh;
-                    let _ = db.save_settings(&s);
-                };
+                let seq = RESIZE_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
+                let app_deb = app_clone.clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                    if RESIZE_SEQ.load(Ordering::SeqCst) == seq {
+                        let state = app_deb.state::<AppState>();
+                        if let Ok(db) = state.db.lock() {
+                            let mut s = db.load_settings();
+                            s.widget.width = lw;
+                            s.widget.height = lh;
+                            let _ = db.save_settings(&s);
+                        };
+                    }
+                });
             }
         }
         WindowEvent::Focused(false) => {

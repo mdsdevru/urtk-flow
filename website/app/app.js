@@ -1,5 +1,99 @@
 const STORAGE_SETTINGS = "urtk_flow_pwa_settings_v1";
 const STORAGE_CACHE = "urtk_flow_pwa_cache_v1";
+const STORAGE_INSTALL_ID = "urtk_flow_pwa_install_id";
+const STORAGE_TELEMETRY_TS = "urtk_flow_pwa_telemetry_ts";
+const PWA_VERSION = "1.5.0";
+
+function getEkbNow(baseNow = new Date()) {
+  return new Date(baseNow.getTime() + (baseNow.getTimezoneOffset() + 300) * 60000);
+}
+
+function getOrCreateInstallId() {
+  try {
+    const existing = localStorage.getItem(STORAGE_INSTALL_ID);
+    if (existing && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(existing)) {
+      return existing.toLowerCase();
+    }
+    let next = "";
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+      next = crypto.randomUUID().toLowerCase();
+    } else if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+      const b = new Uint8Array(16);
+      crypto.getRandomValues(b);
+      b[6] = (b[6] & 0x0f) | 0x40;
+      b[8] = (b[8] & 0x3f) | 0x80;
+      const h = Array.from(b, (v) => v.toString(16).padStart(2, "0")).join("");
+      next = `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+    }
+    if (next) {
+      localStorage.setItem(STORAGE_INSTALL_ID, next);
+      return next;
+    }
+  } catch {}
+  return "";
+}
+
+function detectPwaOsInfo() {
+  const ua = navigator.userAgent || "";
+  const standalone =
+    window.navigator.standalone === true ||
+    window.matchMedia("(display-mode: standalone)").matches;
+  const mode = standalone ? " (PWA)" : " (Web)";
+  if (/iPad|iPhone|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)) {
+    return `iOS Safari${mode}`;
+  }
+  if (/Android/i.test(ua)) {
+    return `Android Browser${mode}`;
+  }
+  if (/Windows/i.test(ua)) {
+    return `Windows Browser${mode}`;
+  }
+  if (/Mac OS X|Macintosh/i.test(ua)) {
+    return `macOS Browser${mode}`;
+  }
+  return `Mobile/Web${mode}`;
+}
+
+async function sendTelemetryPing(event) {
+  if (!state.settings.telemetryEnabled) return;
+  const installId = getOrCreateInstallId();
+  if (!installId) return;
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (event !== "pwa_open") {
+    try {
+      const prev = Number(sessionStorage.getItem(STORAGE_TELEMETRY_TS) || "0");
+      if (prev > 0 && nowSec - prev < 300) return;
+    } catch {}
+  }
+  try {
+    sessionStorage.setItem(STORAGE_TELEMETRY_TS, String(nowSec));
+  } catch {}
+
+  const role = isTeacherRole() ? "teacher" : "student";
+  const body = {
+    installId,
+    platform: "pwa",
+    appVersion: PWA_VERSION,
+    osInfo: detectPwaOsInfo(),
+    role,
+    selectedGroup: role === "teacher" ? "" : String(state.settings.selectedGroup || "").trim().slice(0, 24),
+    theme: state.settings.theme === "light" ? "light" : "dark",
+    widgetEnabled: false,
+    autostart: false,
+    silentUpdate: false,
+    event,
+  };
+
+  try {
+    await fetch("/app/telemetry.php", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      keepalive: true,
+    });
+  } catch {}
+}
 
 // Fix iOS WebKit standalone black-translucent bug where window.innerHeight / 100dvh / bottom:0
 // stops ~54px short of the physical screen (leaving an empty chin at the bottom).
@@ -48,12 +142,21 @@ const state = {
   groupQuery: "",
   extraGroupQuery: "",
   courseFilter: "all",
+  doSearch: "",
+  doCourse: "all",
   selectedDayIdx: 0,
   scheduleViewKey: "primary",
   compareDate: "",
-  bellMode: new Date().getDay() === 1 ? "monday" : "regular",
+  bellMode: getEkbNow().getDay() === 1 ? "monday" : "regular",
   syncing: false,
-  bellStatus: { text: "—", active: false, activePairNumber: null, nextPairNumber: null },
+  bellStatus: {
+    text: "—",
+    active: false,
+    activePairNumber: null,
+    nextPairNumber: null,
+    subText: null,
+    progressPercent: null,
+  },
 };
 
 function loadSettings() {
@@ -66,6 +169,7 @@ function loadSettings() {
     extraGroups: [],
     pinnedTeachers: [],
     hideInstallBanner: false,
+    telemetryEnabled: true,
   };
   try {
     const raw = localStorage.getItem(STORAGE_SETTINGS);
@@ -231,7 +335,14 @@ function formatDateRu(d) {
 function computeBellStatus(now) {
   const day = now.getDay();
   if (day === 0) {
-    return { text: "Выходной", active: false, activePairNumber: null, nextPairNumber: null };
+    return {
+      text: "Выходной",
+      active: false,
+      activePairNumber: null,
+      nextPairNumber: null,
+      subText: null,
+      progressPercent: null,
+    };
   }
 
   const bells =
@@ -241,12 +352,39 @@ function computeBellStatus(now) {
 
   const bellByPair = new Map();
   for (const b of bells) {
-    const start = parseMinutesStrict((b.part1 || "").split(/[–-]/)[0]);
-    const end = parseMinutesStrict((b.part2 || "").split(/[–-]/)[1]);
+    const p1 = (b.part1 || "").split(/[–-]/);
+    const p2 = (b.part2 || "").split(/[–-]/);
+    const start = parseMinutesStrict(p1[0]);
+    const p1End = parseMinutesStrict(p1[1]);
+    const p2Start = parseMinutesStrict(p2[0]);
+    const end = parseMinutesStrict(p2[1]);
     if (start !== null && end !== null && end > start) {
-      bellByPair.set(b.pairNumber, { start, end });
+      bellByPair.set(b.pairNumber, {
+        start,
+        end,
+        midBreakStart: p1End !== null && p2Start !== null && p2Start > p1End ? p1End : null,
+        midBreakEnd: p1End !== null && p2Start !== null && p2Start > p1End ? p2Start : null,
+      });
     }
   }
+
+  const formatSubText = (pairNum, nextObj) => {
+    const bell = bellByPair.get(pairNum);
+    if (bell && bell.midBreakStart !== null && bell.midBreakEnd !== null) {
+      if (cur >= bell.midBreakStart && cur < bell.midBreakEnd) {
+        return `Перерыв внутри пары · ещё ${formatMinutesRu(bell.midBreakEnd - cur)}`;
+      }
+      if (cur < bell.midBreakStart) {
+        return `1-я половина · перерыв через ${formatMinutesRu(bell.midBreakStart - cur)}`;
+      }
+    }
+    if (nextObj) {
+      return nextObj.subject
+        ? `Далее: ${nextObj.pairNumber} п. · ${nextObj.subject}`
+        : `Далее: ${nextObj.pairNumber} пара`;
+    }
+    return null;
+  };
 
   const cur = now.getHours() * 60 + now.getMinutes();
   const todayStr = formatDateRu(now);
@@ -283,7 +421,13 @@ function computeBellStatus(now) {
       const start = parseMinutesStrict(l.timeStart) ?? fallback?.start ?? null;
       const end = parseMinutesStrict(l.timeEnd) ?? fallback?.end ?? null;
       if (start !== null && end !== null && end > start) {
-        intervals.push({ pairNumber: Number(l.pairNumber) || 0, start, end });
+        intervals.push({
+          pairNumber: Number(l.pairNumber) || 0,
+          start,
+          end,
+          subject: l.subject || "",
+          room: l.room || "",
+        });
       }
     }
 
@@ -293,6 +437,8 @@ function computeBellStatus(now) {
         active: false,
         activePairNumber: null,
         nextPairNumber: null,
+        subText: null,
+        progressPercent: null,
       };
     }
 
@@ -304,12 +450,14 @@ function computeBellStatus(now) {
         (best, x) => (x.end > best.end ? x : best),
         activeNow[0]
       );
-      const upcomingAfter = intervals.find((x) => x.start >= current.end);
+      const upcomingAfter = intervals.find((x) => x.start >= current.end) || null;
       return {
         text: `${current.pairNumber} пара · ещё ${formatMinutesRu(current.end - cur)}`,
         active: true,
         activePairNumber: current.pairNumber,
         nextPairNumber: upcomingAfter ? upcomingAfter.pairNumber : null,
+        subText: formatSubText(current.pairNumber, upcomingAfter),
+        progressPercent: Math.min(100, Math.max(0, Math.round(((cur - current.start) / (current.end - current.start)) * 100))),
       };
     }
 
@@ -320,6 +468,8 @@ function computeBellStatus(now) {
         active: true,
         activePairNumber: null,
         nextPairNumber: nextLesson.pairNumber,
+        subText: nextLesson.subject ? `${nextLesson.subject}${nextLesson.room ? ` · ауд. ${nextLesson.room}` : ""}` : null,
+        progressPercent: null,
       };
     }
 
@@ -328,11 +478,13 @@ function computeBellStatus(now) {
       active: false,
       activePairNumber: null,
       nextPairNumber: null,
+      subText: null,
+      progressPercent: null,
     };
   }
 
   if (!bells.length) {
-    return { text: "УРТК им. Попова", active: false, activePairNumber: null, nextPairNumber: null };
+    return { text: "УРТК им. Попова", active: false, activePairNumber: null, nextPairNumber: null, subText: null, progressPercent: null };
   }
 
   for (const b of bells) {
@@ -344,6 +496,8 @@ function computeBellStatus(now) {
         active: true,
         activePairNumber: null,
         nextPairNumber: Number(b.pairNumber) || null,
+        subText: null,
+        progressPercent: null,
       };
     }
     if (cur >= slot.start && cur < slot.end) {
@@ -352,6 +506,8 @@ function computeBellStatus(now) {
         active: true,
         activePairNumber: Number(b.pairNumber) || null,
         nextPairNumber: null,
+        subText: formatSubText(Number(b.pairNumber) || 0, null),
+        progressPercent: Math.min(100, Math.max(0, Math.round(((cur - slot.start) / (slot.end - slot.start)) * 100))),
       };
     }
   }
@@ -360,14 +516,19 @@ function computeBellStatus(now) {
     active: false,
     activePairNumber: null,
     nextPairNumber: null,
+    subText: null,
+    progressPercent: null,
   };
 }
 
 function updateBellBar() {
-  const now = new Date();
+  const now = getEkbNow();
   const dateEl = document.getElementById("bell-date");
   const statusEl = document.getElementById("bell-status");
   const barEl = document.getElementById("bell-bar");
+  const subEl = document.getElementById("bell-sub");
+  const progEl = document.getElementById("bell-progress");
+  const progFillEl = document.getElementById("bell-progress-fill");
   if (dateEl) {
     dateEl.textContent = now.toLocaleDateString("ru-RU", {
       weekday: "short",
@@ -382,6 +543,17 @@ function updateBellBar() {
 
   if (statusEl) statusEl.textContent = status.text;
   if (barEl) barEl.classList.toggle("bell-idle", !status.active);
+  if (subEl) {
+    subEl.textContent = status.subText || "";
+    subEl.classList.toggle("hidden", !status.subText);
+  }
+  if (progEl && progFillEl) {
+    const showProg = typeof status.progressPercent === "number";
+    progEl.classList.toggle("hidden", !showProg);
+    if (showProg) {
+      progFillEl.style.width = `${status.progressPercent}%`;
+    }
+  }
 
   if (prevActive !== status.activePairNumber || prevNext !== status.nextPairNumber) {
     renderSchedule();
@@ -634,7 +806,7 @@ function renderConsultations() {
             <div class="cc-name">${escapeHtml(item.teacherName)}</div>
             <div class="cc-meta">
               ${item.isPinned ? '<span class="badge-amber">Закреплён</span>' : ""}
-              ${item.isMyTeacher ? '<span class="badge-blue">Моя группа</span>' : ""}
+              ${!isTeacherRole() && item.isMyTeacher ? '<span class="badge-blue">Моя группа</span>' : ""}
               <span>${
                 item.slots.length
                   ? `Слотов на неделе: ${Number(item.slots.length) || 0}`
@@ -1103,6 +1275,7 @@ function renderSchedule() {
 
   if (!days.length) {
     stripEl.innerHTML = "";
+    document.getElementById("btn-jump-today")?.classList.add("hidden");
     listEl.innerHTML = `<div class="glass-card empty-state">Расписание для ${
       viewKey !== "primary"
         ? `группы ${escapeHtml(viewKey)}`
@@ -1111,7 +1284,21 @@ function renderSchedule() {
         : `группы ${escapeHtml(targetName)}`
     } пока не опубликовано.</div>`;
   } else {
+    const ekbNow = getEkbNow();
+    const todayRu = formatDateRu(ekbNow);
+    const todayIdx = days.findIndex((d) => d.date === todayRu);
     if (state.selectedDayIdx >= days.length) state.selectedDayIdx = 0;
+
+    const todayBtn = document.getElementById("btn-jump-today");
+    if (todayBtn) {
+      const showJump = todayIdx >= 0 && todayIdx !== state.selectedDayIdx;
+      todayBtn.classList.toggle("hidden", !showJump);
+      todayBtn.onclick = () => {
+        state.selectedDayIdx = todayIdx;
+        renderSchedule();
+      };
+    }
+
     stripEl.innerHTML = days
       .map(
         (d, idx) => `<button type="button" class="day-pill ${
@@ -1131,14 +1318,34 @@ function renderSchedule() {
     });
 
     const activeDay = days[state.selectedDayIdx];
-    const isToday = viewKey === "primary" && activeDay && activeDay.date === formatDateRu(new Date());
+    const isSelectedToday = activeDay && activeDay.date === todayRu;
+    const isToday = viewKey === "primary" && isSelectedToday;
     const lessons = activeDay?.lessons || [];
+    const curMinutes = ekbNow.getHours() * 60 + ekbNow.getMinutes();
 
     listEl.innerHTML = lessons
-      .map((l) => {
+      .map((l, idx) => {
         const pairNum = Number(l.pairNumber) || 0;
         const isRunning = isToday && state.bellStatus.activePairNumber === pairNum;
         const isNext = isToday && !isRunning && state.bellStatus.nextPairNumber === pairNum;
+        const endM = parseMinutesStrict(l.timeEnd);
+        const startM = parseMinutesStrict(l.timeStart);
+        const isFinished = Boolean(
+          isSelectedToday &&
+            !isRunning &&
+            startM !== null &&
+            endM !== null &&
+            endM > startM &&
+            curMinutes >= endM
+        );
+        const prevLesson = idx > 0 ? lessons[idx - 1] : null;
+        const prevPair = prevLesson ? Number(prevLesson.pairNumber) || 0 : 0;
+        let gapHtml = "";
+        if (prevLesson && pairNum - prevPair > 1) {
+          const missing = [];
+          for (let p = prevPair + 1; p < pairNum; p++) missing.push(p);
+          gapHtml = `<div class="gap-pill-row"><span class="gap-pill tabular">Окно · ${missing.join(", ")} пара (${escapeHtml(prevLesson.timeEnd || "")}–${escapeHtml(l.timeStart || "")})</span></div>`;
+        }
         const consult = !teacherMode ? findConsultationForTeacher(l.teacher) : null;
         const groupPillHtml =
           teacherMode && l.groupName
@@ -1157,9 +1364,9 @@ function renderSchedule() {
             })"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`
           : "";
 
-        return `<article class="glass-card lesson-card ${
+        return `${gapHtml}<article class="glass-card lesson-card ${
           isRunning ? "is-running" : isNext ? "is-next" : ""
-        }">
+        } ${isFinished ? "is-finished" : ""}">
           <div class="pair-box tabular ${isRunning ? "is-running" : ""}">
             <span class="pair-num">${pairNum}</span>
             <span class="pair-lbl">пара</span>
@@ -1428,15 +1635,66 @@ function renderScheduleDiff() {
   });
 }
 
+function renderMaterialsGroups() {
+  const listEl = document.getElementById("do-group-list");
+  const countEl = document.getElementById("do-groups-count");
+  if (!listEl) return;
+  const groups = state.data?.groups || [];
+  const q = (state.doSearch || "").trim().toLowerCase();
+  const filtered = groups.filter((g) => {
+    if (state.doCourse !== "all" && String(g.course) !== state.doCourse) return false;
+    if (!q) return true;
+    return (
+      g.name.toLowerCase().includes(q) ||
+      (g.specialtyName || "").toLowerCase().includes(q) ||
+      String(g.course).includes(q)
+    );
+  });
+  if (countEl) countEl.textContent = String(filtered.length);
+  if (!filtered.length) {
+    listEl.innerHTML = '<div class="chips-loading">Группы не найдены</div>';
+    return;
+  }
+  listEl.innerHTML = filtered
+    .map((g) => {
+      const safeDrive = sanitizeExternalUrl(g.driveUrl);
+      const driveBtn = safeDrive
+        ? `<a class="g-chip" href="${escapeHtml(safeDrive)}" target="_blank" rel="noopener noreferrer">Диск ↗</a>`
+        : "";
+      const isActive = g.name === state.settings.selectedGroup;
+      return `<div class="do-group-row">
+        <div class="do-group-meta">
+          <div class="do-group-name">${escapeHtml(g.name)}</div>
+          <div class="do-group-spec">${escapeHtml(
+            `${g.course} курс${g.specialtyName ? " · " + g.specialtyName : ""}`
+          )}</div>
+        </div>
+        <div class="do-group-actions">
+          ${driveBtn}
+          <button type="button" class="g-chip ${isActive ? "active" : ""}" data-dogrp="${escapeHtml(g.name)}">${
+        isActive ? "Выбрана" : "Выбрать"
+      }</button>
+        </div>
+      </div>`;
+    })
+    .join("");
+  listEl.querySelectorAll("[data-dogrp]").forEach((btn) => {
+    btn.addEventListener("click", () => selectGroupByName(btn.getAttribute("data-dogrp")));
+  });
+}
+
 function renderAll() {
   renderHeader();
-  state.bellStatus = computeBellStatus(new Date());
+  state.bellStatus = computeBellStatus(getEkbNow());
   updateBellBar();
   renderScheduleDiff();
   renderDriveSlots();
   renderConsultations();
   renderSchedule();
+  renderMaterialsGroups();
   renderGroups();
+  const telBtn = document.getElementById("btn-telemetry-toggle");
+  if (telBtn) telBtn.setAttribute("aria-checked", state.settings.telemetryEnabled ? "true" : "false");
 }
 
 async function syncData() {
@@ -1481,6 +1739,7 @@ async function syncData() {
     state.data = payload;
     saveCache(payload);
     state.selectedDayIdx = pickUpcomingDayIdx(payload.schedule);
+    sendTelemetryPing("sync");
 
     if (
       (payload.groupTeachers?.length || state.settings.pinnedTeachers.length) &&
@@ -1591,6 +1850,30 @@ document.getElementById("extra-group-search")?.addEventListener("input", (e) => 
 document.getElementById("group-search")?.addEventListener("input", (e) => {
   state.groupQuery = e.target.value;
   renderGroups();
+});
+
+document.getElementById("do-group-search")?.addEventListener("input", (e) => {
+  state.doSearch = e.target.value;
+  renderMaterialsGroups();
+});
+
+document.querySelectorAll("[data-docourse]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    state.doCourse = btn.getAttribute("data-docourse") || "all";
+    document.querySelectorAll("[data-docourse]").forEach((b) => {
+      b.classList.toggle("active", b === btn);
+    });
+    renderMaterialsGroups();
+  });
+});
+
+document.getElementById("btn-telemetry-toggle")?.addEventListener("click", () => {
+  state.settings.telemetryEnabled = !state.settings.telemetryEnabled;
+  saveSettings();
+  renderAll();
+  if (state.settings.telemetryEnabled) {
+    sendTelemetryPing("pwa_open");
+  }
 });
 
 // --- Web Push Notifications (iOS 16.4+ Standalone PWA & Android) ---
@@ -1847,4 +2130,6 @@ if (getActiveTargetName() || state.settings.pinnedTeachers.length) {
 }
 renderAll();
 syncData();
+sendTelemetryPing("pwa_open");
 setInterval(updateBellBar, 20000);
+setInterval(() => sendTelemetryPing("heartbeat"), 3600000);

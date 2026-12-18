@@ -1,9 +1,9 @@
-const CACHE_NAME = "urtk-flow-pwa-v12";
+const CACHE_NAME = "urtk-flow-pwa-v13";
 const SHELL_ASSETS = [
   "/app/",
   "/app/index.html",
-  "/app/app.css?v=12",
-  "/app/app.js?v=12",
+  "/app/app.css?v=13",
+  "/app/app.js?v=13",
   "/app/manifest.webmanifest",
   "/app/icons/icon-180.png",
   "/app/icons/icon-192.png",
@@ -29,7 +29,7 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== "GET") return;
-  if (url.pathname.endsWith("/push.php")) return;
+  if (url.pathname.endsWith("/push.php") || url.pathname.endsWith("/telemetry.php")) return;
 
   // Network-first for API requests and HTML document so updates apply immediately
   if (

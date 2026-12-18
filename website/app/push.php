@@ -410,11 +410,22 @@ function push_diff_schedules(array $prevDays, array $nextDays): array {
                 $sign = $diff > 0 ? "+{$diff}" : (string)$diff;
                 $changes[] = "{$shortDate}: изменились пары ({$sign})";
             } else {
-                // Find specific changed pair
+                // Find specific changed pair by pairNumber map rather than array index
+                $pByPair = [];
+                foreach ($pDay['lessons'] as $pl) {
+                    $pKey = (string)($pl['pair'] ?? '');
+                    if ($pKey !== '' && !isset($pByPair[$pKey])) {
+                        $pByPair[$pKey] = $pl;
+                    }
+                }
                 $detail = null;
-                foreach ($nDay['lessons'] as $idx => $nl) {
-                    $pl = $pDay['lessons'][$idx] ?? null;
-                    if ($pl === null) continue;
+                foreach ($nDay['lessons'] as $nl) {
+                    $nKey = (string)($nl['pair'] ?? '');
+                    $pl = $pByPair[$nKey] ?? null;
+                    if ($pl === null) {
+                        $detail = "{$shortDate}: изменение в {$nl['pair']} паре ({$nl['subject']})";
+                        break;
+                    }
                     if ($pl['room'] !== $nl['room'] && $pl['subject'] === $nl['subject']) {
                         $detail = "{$shortDate}: {$nl['pair']} пара — ауд. {$pl['room']} → {$nl['room']}";
                         break;

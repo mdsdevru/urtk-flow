@@ -70,17 +70,42 @@ pub struct BellSlot {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WidgetConfig {
+    #[serde(default)]
     pub enabled: bool,
+    #[serde(default = "default_true")]
     pub show_tomorrow_schedule: bool,
+    #[serde(default)]
     pub show_week_schedule: bool,
+    #[serde(default = "default_true")]
     pub show_consultations: bool,
+    #[serde(default = "default_true")]
     pub show_bell_timer: bool,
+    #[serde(default = "default_true")]
+    pub show_now_next: bool,
+    #[serde(default = "default_widget_opacity")]
     pub opacity: f32,
+    #[serde(default = "default_true")]
     pub pin_to_desktop: bool,
+    #[serde(default = "default_widget_width")]
     pub width: f64,
+    #[serde(default = "default_widget_height")]
     pub height: f64,
+    #[serde(default)]
     pub x: Option<f64>,
+    #[serde(default)]
     pub y: Option<f64>,
+}
+
+fn default_widget_opacity() -> f32 {
+    0.72
+}
+
+fn default_widget_width() -> f64 {
+    350.0
+}
+
+fn default_widget_height() -> f64 {
+    450.0
 }
 
 impl Default for WidgetConfig {
@@ -91,6 +116,7 @@ impl Default for WidgetConfig {
             show_week_schedule: false,
             show_consultations: true,
             show_bell_timer: true,
+            show_now_next: true,
             opacity: 0.72,
             pin_to_desktop: true,
             width: 350.0,
@@ -154,6 +180,10 @@ pub struct AppSettings {
     pub start_minimized_on_boot: bool,
     #[serde(default = "default_true")]
     pub auto_update_check: bool,
+    #[serde(default = "default_true")]
+    pub silent_auto_update: bool,
+    #[serde(default = "default_true")]
+    pub telemetry_enabled: bool,
     #[serde(default = "default_update_endpoint")]
     pub update_endpoint: String,
 }
@@ -191,6 +221,8 @@ impl Default for AppSettings {
             autostart: false,
             start_minimized_on_boot: true,
             auto_update_check: true,
+            silent_auto_update: true,
+            telemetry_enabled: true,
             update_endpoint: default_update_endpoint(),
         }
     }
@@ -226,6 +258,7 @@ pub struct UpdateCheckResult {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[allow(dead_code)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateProgress {
     pub stage: String,

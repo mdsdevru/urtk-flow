@@ -14,9 +14,7 @@
 
 body.theme-dark {
   color-scheme: dark;
-  --bg-page: radial-gradient(640px 360px at 18% -6%, rgba(10, 132, 255, 0.16), transparent 64%),
-    radial-gradient(520px 340px at 90% 8%, rgba(120, 140, 190, 0.11), transparent 62%),
-    #080a0f;
+  --bg-page: #080a0f;
   --text: rgba(255, 255, 255, 0.94);
   --text-2: rgba(235, 235, 245, 0.62);
   --text-3: rgba(235, 235, 245, 0.38);
@@ -35,9 +33,7 @@ body.theme-dark {
 
 body.theme-light {
   color-scheme: light;
-  --bg-page: radial-gradient(640px 360px at 15% -6%, rgba(0, 122, 255, 0.12), transparent 62%),
-    radial-gradient(520px 340px at 90% 10%, rgba(148, 175, 218, 0.2), transparent 62%),
-    #eef1f7;
+  --bg-page: #eef1f7;
   --text: rgba(16, 20, 30, 0.94);
   --text-2: rgba(28, 34, 48, 0.62);
   --text-3: rgba(28, 34, 48, 0.42);
@@ -55,6 +51,9 @@ body.theme-light {
   --accent: #007aff;
   --accent-soft: rgba(0, 122, 255, 0.13);
   --accent-text: #0066d6;
+  --green: #15803d;
+  --amber: #b45309;
+  --red: #dc2626;
 }
 
 *,
@@ -240,11 +239,9 @@ a {
   gap: 14px;
 }
 
-/* Liquid Glass surface */
+/* Clean surface card (no stacked glass blur) */
 .glass-card {
   background: var(--card-bg);
-  backdrop-filter: blur(26px) saturate(180%);
-  -webkit-backdrop-filter: blur(26px) saturate(180%);
   border: 1px solid var(--border);
   box-shadow: var(--shadow);
   border-radius: 20px;
@@ -303,10 +300,40 @@ a {
   padding: 11px 14px;
   border-radius: 16px;
   display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+}
+
+.bell-top {
+  display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  font-size: 12.5px;
+}
+
+.bell-sub {
+  font-size: 11.5px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bell-progress {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.bell-progress-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: var(--green);
+  transition: width 0.3s ease;
 }
 
 .bell-left {
@@ -392,19 +419,15 @@ a {
   0% {
     border-color: var(--border);
     box-shadow: var(--shadow);
-    transform: scale(1);
   }
   30% {
     border-color: var(--accent);
-    box-shadow: 0 0 0 2.5px rgba(10, 132, 255, 0.6),
-      0 0 26px rgba(10, 132, 255, 0.32),
+    box-shadow: 0 0 0 2px rgba(10, 132, 255, 0.45),
       inset 0 0 0 1px rgba(10, 132, 255, 0.25);
-    transform: scale(1.015);
   }
   100% {
     border-color: var(--border);
     box-shadow: var(--shadow);
-    transform: scale(1);
   }
 }
 
@@ -450,9 +473,9 @@ a {
 }
 
 .seg-btn.active {
-  background: linear-gradient(180deg, #1b8eff 0%, #0070e0 100%);
+  background: var(--accent);
   color: #ffffff;
-  box-shadow: 0 4px 14px rgba(10, 132, 255, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  box-shadow: 0 4px 12px rgba(10, 132, 255, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.26);
 }
 
 /* Search Input */
@@ -625,12 +648,32 @@ a {
 }
 
 /* Schedule Day Strip & Lessons */
+.day-strip-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .day-strip {
+  flex: 1;
+  min-width: 0;
   display: flex;
   gap: 8px;
   overflow-x: auto;
   padding-bottom: 2px;
   scrollbar-width: none;
+}
+
+.day-today-btn {
+  flex-shrink: 0;
+  padding: 9px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--pill-bg);
+  color: var(--accent-text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
 }
 
 .day-strip::-webkit-scrollbar {
@@ -649,9 +692,9 @@ a {
 }
 
 .day-pill.active {
-  background: linear-gradient(180deg, #1b8eff 0%, #0070e0 100%);
+  background: var(--accent);
   color: #ffffff;
-  border-color: rgba(255, 255, 255, 0.25);
+  border-color: rgba(255, 255, 255, 0.22);
 }
 
 .dp-wd {
@@ -678,6 +721,68 @@ a {
 
 .lesson-card.is-next {
   border-color: rgba(10, 132, 255, 0.4);
+}
+
+.lesson-card.is-finished {
+  opacity: 0.56;
+}
+
+.gap-pill-row {
+  display: flex;
+  justify-content: center;
+}
+
+.gap-pill {
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--row-bg);
+  border: 1px solid var(--border);
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.do-group-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.do-group-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--row-bg);
+  border: 1px solid var(--border);
+}
+
+.do-group-meta {
+  min-width: 0;
+}
+
+.do-group-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.do-group-spec {
+  font-size: 11px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.do-group-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .pair-box.is-running {
@@ -1228,9 +1333,9 @@ a {
 }
 
 .g-chip.active {
-  background: linear-gradient(180deg, #1b8eff 0%, #0070e0 100%);
+  background: var(--accent);
   color: #fff;
-  border-color: rgba(255, 255, 255, 0.28);
+  border-color: rgba(255, 255, 255, 0.22);
 }
 
 .empty-state {

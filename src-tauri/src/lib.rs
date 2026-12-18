@@ -2,6 +2,7 @@ mod autostart;
 mod db;
 mod models;
 mod parsers;
+mod telemetry;
 mod updater;
 mod widgets;
 
@@ -29,6 +30,14 @@ pub struct AppState {
 }
 
 static SYNC_IN_PROGRESS: AtomicBool = AtomicBool::new(false);
+
+struct SyncGuard;
+
+impl Drop for SyncGuard {
+    fn drop(&mut self) {
+        SYNC_IN_PROGRESS.store(false, Ordering::SeqCst);
+    }
+}
 
 /// Strictly validates external URLs before delegating to the OS shell opener.
 /// Blocks file://, smb://, UNC paths, javascript:, ms-msdt:, credentials-in-URL,
@@ -149,7 +158,7 @@ fn sanitize_settings(mut settings: AppSettings) -> AppSettings {
         .collect();
     settings.sync_interval_minutes = settings.sync_interval_minutes.clamp(5, 1440);
     settings.notifications.morning_time = sanitize_morning_time(&settings.notifications.morning_time);
-    settings.widget.opacity = settings.widget.opacity.clamp(0.35, 0.92);
+    settings.widget.opacity = settings.widget.opacity.clamp(0.55, 0.92);
     settings.widget.width = settings.widget.width.clamp(240.0, 720.0);
     settings.widget.height = settings.widget.height.clamp(240.0, 900.0);
     settings.update_endpoint = DEFAULT_UPDATE_ENDPOINT.to_string();
@@ -215,95 +224,139 @@ async fn run_sync_cycle(
         if let Some(cached) = db.load_cached_payload() {
             return Ok(cached);
         }
+        return Err("Синхронизация уже выполняется, подождите пару секунд.".into());
+    }
+    let _guard = SyncGuard;
+
+    let (mut settings, prev_cache, install_id) = {
+        let state = app.state::<AppState>();
+        let db = state.db.lock().map_err(|e| e.to_string())?;
+        let mut s = sanitize_settings(db.load_settings());
+        s.autostart = autostart::is_enabled();
+        (s, db.load_cached_payload(), db.get_or_create_install_id())
+    };
+
+    if let Some(g) = group_override {
+        let clean: String = g.trim().chars().take(40).collect();
+        if !clean.is_empty() {
+            settings.selected_group = clean;
+        }
     }
 
-    let result = async {
-        let state = app.state::<AppState>();
-        let (mut settings, prev_cache) = {
-            let db = state.db.lock().map_err(|e| e.to_string())?;
-            (sanitize_settings(db.load_settings()), db.load_cached_payload())
-        };
-        settings.autostart = autostart::is_enabled();
+    let (groups, teachers) = parsers::fetch_directory().await?;
+    let is_teacher_mode = settings.role == "teacher";
 
-        if let Some(g) = group_override {
-            let clean: String = g.trim().chars().take(40).collect();
-            if !clean.is_empty() {
-                settings.selected_group = clean;
+    let same_target_as_cache = |prev: &SyncPayload| -> bool {
+        prev.settings.role == settings.role
+            && if is_teacher_mode {
+                !settings.selected_teacher.is_empty()
+                    && prev
+                        .settings
+                        .selected_teacher
+                        .eq_ignore_ascii_case(&settings.selected_teacher)
+            } else {
+                !settings.selected_group.is_empty()
+                    && prev
+                        .settings
+                        .selected_group
+                        .eq_ignore_ascii_case(&settings.selected_group)
             }
-        }
+    };
 
-        let (groups, teachers) = parsers::fetch_directory().await?;
-        let is_teacher_mode = settings.role == "teacher";
-
-        let (schedule, group_teachers, extra_schedules) = if is_teacher_mode {
-            let teacher_id = find_teacher_id(&teachers, &settings.selected_teacher);
-            let (sched, _) = if !teacher_id.is_empty() {
-                parsers::fetch_teacher_schedule(&teacher_id)
-                    .await
-                    .unwrap_or_default()
-            } else {
-                (Vec::new(), Vec::new())
-            };
-            let self_teacher = if settings.selected_teacher.is_empty() {
-                Vec::new()
-            } else {
-                vec![settings.selected_teacher.clone()]
-            };
-            (sched, self_teacher, HashMap::new())
-        } else {
-            let group_id = find_group_id(&groups, &settings.selected_group);
-            let (sched, g_teachers) = if !group_id.is_empty() {
-                parsers::fetch_group_schedule(&group_id)
-                    .await
-                    .unwrap_or_default()
-            } else {
-                (Vec::new(), Vec::new())
-            };
-
-            let mut extras: HashMap<String, Vec<DaySchedule>> = HashMap::new();
-            if settings.multi_groups_enabled && !settings.extra_groups.is_empty() {
-                for extra_name in settings.extra_groups.iter().take(5) {
-                    let eid = find_group_id(&groups, extra_name);
-                    if !eid.is_empty() && eid != group_id {
-                        if let Ok((e_days, _)) = parsers::fetch_group_schedule(&eid).await {
-                            let canonical_name = groups
-                                .iter()
-                                .find(|g| g.id == eid)
-                                .map(|g| g.name.clone())
-                                .unwrap_or_else(|| extra_name.clone());
-                            extras.insert(canonical_name, e_days);
-                        }
+    let (schedule, group_teachers, extra_schedules) = if is_teacher_mode {
+        let teacher_id = find_teacher_id(&teachers, &settings.selected_teacher);
+        let (sched, _) = if !teacher_id.is_empty() {
+            match parsers::fetch_teacher_schedule(&teacher_id).await {
+                Ok(res) => res,
+                Err(e) => {
+                    if let Some(prev) = prev_cache.as_ref().filter(|p| same_target_as_cache(p)) {
+                        (prev.schedule.clone(), prev.group_teachers.clone())
+                    } else {
+                        return Err(e);
                     }
                 }
             }
-            (sched, g_teachers, extras)
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        let self_teacher = if settings.selected_teacher.is_empty() {
+            Vec::new()
+        } else {
+            vec![settings.selected_teacher.clone()]
+        };
+        (sched, self_teacher, HashMap::new())
+    } else {
+        let group_id = find_group_id(&groups, &settings.selected_group);
+        let (sched, g_teachers) = if !group_id.is_empty() {
+            match parsers::fetch_group_schedule(&group_id).await {
+                Ok(res) => res,
+                Err(e) => {
+                    if let Some(prev) = prev_cache.as_ref().filter(|p| same_target_as_cache(p)) {
+                        (prev.schedule.clone(), prev.group_teachers.clone())
+                    } else {
+                        return Err(e);
+                    }
+                }
+            }
+        } else {
+            (Vec::new(), Vec::new())
         };
 
-        let (week_range, consultations) =
-            parsers::fetch_consultations(&group_teachers, &settings.pinned_teachers).await?;
-
-        let mut new_detected = Vec::new();
-        let mut schedule_changes = Vec::new();
-
-        if let Some(prev) = &prev_cache {
-            let same_target = prev.settings.role == settings.role
-                && if is_teacher_mode {
-                    !settings.selected_teacher.is_empty()
-                        && prev
-                            .settings
-                            .selected_teacher
-                            .eq_ignore_ascii_case(&settings.selected_teacher)
-                } else {
-                    !settings.selected_group.is_empty()
-                        && prev
-                            .settings
-                            .selected_group
-                            .eq_ignore_ascii_case(&settings.selected_group)
-                };
-
-            if same_target {
-                schedule_changes = detect_schedule_changes(&prev.schedule, &schedule);
+        let mut extras: HashMap<String, Vec<DaySchedule>> = HashMap::new();
+        if settings.multi_groups_enabled && !settings.extra_groups.is_empty() {
+            for extra_name in settings.extra_groups.iter().take(5) {
+                let eid = find_group_id(&groups, extra_name);
+                if !eid.is_empty() && eid != group_id {
+                    if let Ok((e_days, _)) = parsers::fetch_group_schedule(&eid).await {
+                        let canonical_name = groups
+                            .iter()
+                            .find(|g| g.id == eid)
+                            .map(|g| g.name.clone())
+                            .unwrap_or_else(|| extra_name.clone());
+                        extras.insert(canonical_name, e_days);
+                    }
+                }
             }
+        }
+        (sched, g_teachers, extras)
+    };
+
+    let (week_range, consultations) =
+        parsers::fetch_consultations(&group_teachers, &settings.pinned_teachers).await?;
+
+    // Re-read latest settings after async I/O so user edits made during sync are never overwritten
+    let mut fresh_settings = {
+        let state = app.state::<AppState>();
+        let db = state.db.lock().map_err(|e| e.to_string())?;
+        let mut s = sanitize_settings(db.load_settings());
+        s.autostart = autostart::is_enabled();
+        s
+    };
+    if fresh_settings.selected_group.is_empty() && !settings.selected_group.is_empty() {
+        fresh_settings.selected_group = settings.selected_group.clone();
+    }
+
+    let mut new_detected = Vec::new();
+    let mut schedule_changes = Vec::new();
+
+    if let Some(prev) = &prev_cache {
+        let same_target = prev.settings.role == fresh_settings.role
+            && if is_teacher_mode {
+                !fresh_settings.selected_teacher.is_empty()
+                    && prev
+                        .settings
+                        .selected_teacher
+                        .eq_ignore_ascii_case(&fresh_settings.selected_teacher)
+            } else {
+                !fresh_settings.selected_group.is_empty()
+                    && prev
+                        .settings
+                        .selected_group
+                        .eq_ignore_ascii_case(&fresh_settings.selected_group)
+            };
+
+        if same_target {
+            schedule_changes = detect_schedule_changes(&prev.schedule, &schedule);
 
             let prev_keys: HashSet<String> = prev
                 .consultations
@@ -324,78 +377,81 @@ async fn run_sync_cycle(
                     for s in &c.slots {
                         let key = format!("{}|{}|{}", c.teacher_name, s.date, s.time);
                         if !prev_keys.contains(&key) {
-                            new_detected.push(format!("{} — {} ({})", c.teacher_name, s.date, s.time));
+                            new_detected
+                                .push(format!("{} — {} ({})", c.teacher_name, s.date, s.time));
                         }
                     }
                 }
             }
         }
-
-        if settings.notifications.enabled {
-            if !new_detected.is_empty() && settings.notifications.on_new_consultation {
-                let body = new_detected
-                    .iter()
-                    .take(3)
-                    .cloned()
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                let _ = app
-                    .notification()
-                    .builder()
-                    .title("URTK Flow: Новые консультации")
-                    .body(body)
-                    .show();
-            }
-
-            if !schedule_changes.is_empty() && settings.notifications.on_schedule_change {
-                let target_label = if is_teacher_mode {
-                    format!("преподавателя {}", settings.selected_teacher)
-                } else {
-                    format!("группы {}", settings.selected_group)
-                };
-                let body = format!(
-                    "Обновлено расписание {}: {}",
-                    target_label,
-                    schedule_changes.join("; ")
-                );
-                let _ = app
-                    .notification()
-                    .builder()
-                    .title("URTK Flow: Изменение расписания")
-                    .body(body)
-                    .show();
-            }
-        }
-
-        let payload = SyncPayload {
-            last_synced_at: chrono::Local::now().format("%H:%M").to_string(),
-            consultation_week_range: week_range,
-            groups,
-            teachers,
-            schedule,
-            extra_schedules,
-            group_teachers,
-            consultations,
-            bells_monday: parsers::urtk_bells_monday(),
-            bells_regular: parsers::urtk_bells_regular(),
-            settings: settings.clone(),
-            new_consultations_detected: new_detected,
-        };
-
-        {
-            let db = state.db.lock().map_err(|e| e.to_string())?;
-            db.save_cached_payload(&payload)?;
-        }
-
-        let _ = widgets::sync_widget_window(app, &settings.widget);
-        let _ = app.emit("urtk-state-updated", &payload);
-
-        Ok(payload)
     }
-    .await;
 
-    SYNC_IN_PROGRESS.store(false, Ordering::SeqCst);
-    result
+    if fresh_settings.notifications.enabled {
+        if !new_detected.is_empty() && fresh_settings.notifications.on_new_consultation {
+            let body = new_detected
+                .iter()
+                .take(3)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("\n");
+            let _ = app
+                .notification()
+                .builder()
+                .title("URTK Flow: Новые консультации")
+                .body(body)
+                .show();
+        }
+
+        if !schedule_changes.is_empty() && fresh_settings.notifications.on_schedule_change {
+            let target_label = if is_teacher_mode {
+                format!("преподавателя {}", fresh_settings.selected_teacher)
+            } else {
+                format!("группы {}", fresh_settings.selected_group)
+            };
+            let body = format!(
+                "Обновлено расписание {}: {}",
+                target_label,
+                schedule_changes.join("; ")
+            );
+            let _ = app
+                .notification()
+                .builder()
+                .title("URTK Flow: Изменение расписания")
+                .body(body)
+                .show();
+        }
+    }
+
+    let payload = SyncPayload {
+        last_synced_at: chrono::Local::now().format("%H:%M").to_string(),
+        consultation_week_range: week_range,
+        groups,
+        teachers,
+        schedule,
+        extra_schedules,
+        group_teachers,
+        consultations,
+        bells_monday: parsers::urtk_bells_monday(),
+        bells_regular: parsers::urtk_bells_regular(),
+        settings: fresh_settings.clone(),
+        new_consultations_detected: new_detected,
+    };
+
+    {
+        let state = app.state::<AppState>();
+        let db = state.db.lock().map_err(|e| e.to_string())?;
+        db.save_cached_payload(&payload)?;
+    }
+
+    let _ = widgets::sync_widget_window(app, &fresh_settings.widget);
+    let _ = app.emit("urtk-state-updated", &payload);
+
+    let telemetry_settings = fresh_settings.clone();
+    tauri::async_runtime::spawn(async move {
+        telemetry::send_ping(install_id, telemetry_settings, "sync").await;
+    });
+
+    Ok(payload)
 }
 
 /// Checks whether today's morning summary notification should fire right now,
@@ -564,18 +620,32 @@ async fn download_and_install_update(
         .map_err(|e| format!("Не удалось определить каталог данных приложения: {e}"))?
         .join("updates");
 
-    let app_for_progress = app.clone();
+    let _lock = updater::UPDATE_LOCK.lock().await;
     let installer_path =
-        updater::download_verified_installer(&manifest, &updates_dir, move |progress| {
-            let _ = app_for_progress.emit("urtk-update-progress", &progress);
-        })
-        .await?;
+        if let Some(cached_path) = updater::find_verified_cached_installer(&manifest, &updates_dir).await {
+            let _ = app.emit(
+                "urtk-update-progress",
+                models::UpdateProgress {
+                    stage: "installing".to_string(),
+                    downloaded_bytes: manifest.size_bytes,
+                    total_bytes: manifest.size_bytes,
+                    percent: 100,
+                },
+            );
+            cached_path
+        } else {
+            let app_for_progress = app.clone();
+            updater::download_verified_installer(&manifest, &updates_dir, move |progress| {
+                let _ = app_for_progress.emit("urtk-update-progress", &progress);
+            })
+            .await?
+        };
 
     updater::launch_installer_and_exit(&installer_path, &updates_dir)?;
 
     let app_to_exit = app.clone();
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(600)).await;
+        tokio::time::sleep(Duration::from_millis(150)).await;
         app_to_exit.exit(0);
     });
 
@@ -733,6 +803,14 @@ fn send_test_notification(app: AppHandle) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn open_main_window(app: AppHandle) {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    show_main_window(&app);
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let _ = app;
+}
+
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn show_main_window(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
@@ -770,9 +848,13 @@ pub fn run() {
                 .app_data_dir()
                 .expect("failed to resolve app data dir");
             let db = Database::new(app_dir).expect("failed to init sqlite db");
-            #[allow(unused_mut)]
+            let install_id = db.get_or_create_install_id();
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             let mut initial_settings = sanitize_settings(db.load_settings());
-            initial_settings.autostart = autostart::ensure_current_exe_if_enabled();
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            {
+                initial_settings.autostart = autostart::ensure_current_exe_if_enabled();
+            }
             app.manage(AppState { db: Mutex::new(db) });
 
             #[allow(unused_variables)]
@@ -806,52 +888,76 @@ pub fn run() {
                 }
             }
 
-            // 1. Background schedule/consultation sync & morning summary scheduler
+            // 1. Background schedule/consultation sync, morning summary & telemetry heartbeat
             let sync_handle = app.handle().clone();
+            let telemetry_id = install_id.clone();
             tauri::async_runtime::spawn(async move {
-                // If started minimized via Windows autostart, run an initial sync promptly
-                if is_boot_autostart {
-                    tokio::time::sleep(Duration::from_secs(5)).await;
+                tokio::time::sleep(Duration::from_secs(5)).await;
+                let init_settings = {
+                    let state = sync_handle.state::<AppState>();
+                    state
+                        .db
+                        .lock()
+                        .map(|db| {
+                            let mut s = sanitize_settings(db.load_settings());
+                            s.autostart = autostart::is_enabled();
+                            s
+                        })
+                        .unwrap_or_default()
+                };
+                telemetry::send_ping(telemetry_id.clone(), init_settings, "app_start").await;
+
+                if is_boot_autostart && !SYNC_IN_PROGRESS.load(Ordering::SeqCst) {
                     let _ = run_sync_cycle(&sync_handle, None).await;
                 }
                 let mut last_sync_instant = Instant::now();
+                let mut last_heartbeat_instant = Instant::now();
                 loop {
                     tokio::time::sleep(Duration::from_secs(30)).await;
                     maybe_send_morning_summary(&sync_handle);
 
-                    let interval_mins = {
+                    let (interval_mins, cur_settings) = {
                         let state = sync_handle.state::<AppState>();
-                        let mins = state
+                        let res = state
                             .db
                             .lock()
-                            .map(|db| db.load_settings().sync_interval_minutes.clamp(5, 1440))
-                            .unwrap_or(30);
-                        mins
+                            .map(|db| {
+                                let mut s = sanitize_settings(db.load_settings());
+                                s.autostart = autostart::is_enabled();
+                                (s.sync_interval_minutes.clamp(5, 1440), s)
+                            })
+                            .unwrap_or_else(|_| (30, AppSettings::default()));
+                        res
                     };
 
                     if last_sync_instant.elapsed() >= Duration::from_secs(interval_mins as u64 * 60) {
                         let _ = run_sync_cycle(&sync_handle, None).await;
                         last_sync_instant = Instant::now();
                     }
+
+                    if last_heartbeat_instant.elapsed() >= Duration::from_secs(3600) {
+                        telemetry::send_ping(telemetry_id.clone(), cur_settings, "heartbeat").await;
+                        last_heartbeat_instant = Instant::now();
+                    }
                 }
             });
 
-            // 2. Background periodic update checker (8s after launch + every 4 hours)
+            // 2. Background periodic update checker + silent pre-download on Windows (8s after launch + every 4h)
             let bg_handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 tokio::time::sleep(Duration::from_secs(8)).await;
                 let mut last_notified_version = String::new();
                 loop {
-                    let (enabled, push_enabled) = {
+                    let (enabled, push_enabled, silent_preload) = {
                         let state = bg_handle.state::<AppState>();
                         let flags = state
                             .db
                             .lock()
                             .map(|db| {
-                                let s = db.load_settings();
-                                (s.auto_update_check, s.notifications.enabled)
+                                let s = sanitize_settings(db.load_settings());
+                                (s.auto_update_check, s.notifications.enabled, s.silent_auto_update)
                             })
-                            .unwrap_or((false, false));
+                            .unwrap_or((false, false, false));
                         flags
                     };
 
@@ -862,21 +968,61 @@ pub fn run() {
                             if res.update_available {
                                 let _ = bg_handle.emit("urtk-update-available", &res);
                                 if let Some(ref m) = res.manifest {
+                                    #[cfg(target_os = "windows")]
+                                    let mut ready_on_disk = false;
+                                    #[cfg(not(target_os = "windows"))]
+                                    let ready_on_disk = false;
+
+                                    #[cfg(target_os = "windows")]
+                                    if silent_preload {
+                                        if let Ok(app_dir) = bg_handle.path().app_data_dir() {
+                                            let updates_dir = app_dir.join("updates");
+                                            let _lock = updater::UPDATE_LOCK.lock().await;
+                                            if updater::find_verified_cached_installer(m, &updates_dir)
+                                                .await
+                                                .is_some()
+                                            {
+                                                ready_on_disk = true;
+                                            } else if updater::download_verified_installer(
+                                                m,
+                                                &updates_dir,
+                                                |_| {},
+                                            )
+                                            .await
+                                            .is_ok()
+                                            {
+                                                ready_on_disk = true;
+                                            }
+                                        }
+                                        if ready_on_disk {
+                                            let _ = bg_handle.emit("urtk-update-ready", &res);
+                                        }
+                                    }
+
+                                    #[cfg(not(target_os = "windows"))]
+                                    let _ = silent_preload;
+
                                     if push_enabled && last_notified_version != m.version {
                                         last_notified_version = m.version.clone();
+                                        let title = if ready_on_disk {
+                                            format!("URTK Flow {} готова к установке", m.version)
+                                        } else {
+                                            format!("Доступно обновление URTK Flow {}", m.version)
+                                        };
+                                        let body = if ready_on_disk {
+                                            "Обновление загружено и проверено в фоне. Нажмите «Перезапустить и обновить» в Настройках."
+                                                .to_string()
+                                        } else if m.notes.is_empty() {
+                                            "Откройте Настройки → Обновления для установки."
+                                                .to_string()
+                                        } else {
+                                            m.notes.clone()
+                                        };
                                         let _ = bg_handle
                                             .notification()
                                             .builder()
-                                            .title(format!(
-                                                "Доступно обновление URTK Flow {}",
-                                                m.version
-                                            ))
-                                            .body(if m.notes.is_empty() {
-                                                "Откройте Настройки → Обновления для установки."
-                                                    .to_string()
-                                            } else {
-                                                m.notes.clone()
-                                            })
+                                            .title(title)
+                                            .body(body)
                                             .show();
                                     }
                                 }
@@ -958,6 +1104,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             open_external_url,
+            open_main_window,
             get_app_version,
             get_platform,
             get_autostart_status,
@@ -1080,5 +1227,47 @@ mod security_tests {
             "urtk-flow.exe".into(),
             "--autostart".into()
         ]));
+    }
+
+    #[test]
+    fn v143_settings_json_migrates_without_resetting_user_state() {
+        let legacy_json = r#"{
+            "theme": "light",
+            "role": "student",
+            "selectedGroup": "ИсР-201",
+            "pinnedTeachers": ["Биц Н.А."],
+            "hiddenTeachers": [],
+            "syncIntervalMinutes": 15,
+            "notifications": {
+                "enabled": true,
+                "morningSummary": true,
+                "morningTime": "07:30",
+                "onNewConsultation": true,
+                "onScheduleChange": true
+            },
+            "widget": {
+                "enabled": true,
+                "showTomorrowSchedule": true,
+                "showWeekSchedule": false,
+                "showConsultations": true,
+                "showBellTimer": true,
+                "opacity": 0.4,
+                "pinToDesktop": true,
+                "width": 360,
+                "height": 460
+            },
+            "autostart": true,
+            "startMinimizedOnBoot": false,
+            "autoUpdateCheck": true,
+            "updateEndpoint": "https://update.flow.mdsdev.ru/latest.json"
+        }"#;
+        let parsed: AppSettings = serde_json::from_str(legacy_json).expect("v1.4.3 settings parse");
+        assert_eq!(parsed.selected_group, "ИсР-201");
+        assert_eq!(parsed.theme, "light");
+        assert!(parsed.widget.show_now_next);
+        assert!(parsed.silent_auto_update);
+        assert!(parsed.telemetry_enabled);
+        let clean = sanitize_settings(parsed);
+        assert_eq!(clean.widget.opacity, 0.55);
     }
 }

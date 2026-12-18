@@ -164,6 +164,17 @@ export interface BellStatus {
   active: boolean;
   activePairNumber: number | null;
   nextPairNumber: number | null;
+  currentSubject: string | null;
+  currentRoom: string | null;
+  nextSubject: string | null;
+  nextRoom: string | null;
+  subText: string | null;
+  progressPercent: number | null;
+}
+
+export function getEkbNow(baseNow = new Date()): Date {
+  // Екатеринбург круглогодично находится в UTC+5 без перехода на летнее время
+  return new Date(baseNow.getTime() + (baseNow.getTimezoneOffset() + 300) * 60_000);
 }
 
 export function shortWeekday(weekday: string): string {
@@ -242,6 +253,63 @@ export function pickUpcomingDayIdx(schedule: DaySchedule[], now = new Date()): n
   return idx >= 0 ? idx : 0;
 }
 
+export type LessonProgressState = "active" | "finished" | "upcoming";
+
+export function getLessonProgressState(
+  lesson: { timeStart: string; timeEnd: string },
+  isToday: boolean,
+  now: Date
+): LessonProgressState {
+  if (!isToday) return "upcoming";
+  const cur = now.getHours() * 60 + now.getMinutes();
+  const start = parseMinutesStrict(lesson.timeStart);
+  const end = parseMinutesStrict(lesson.timeEnd);
+  if (start === null || end === null || end <= start) return "upcoming";
+  if (cur >= end) return "finished";
+  if (cur >= start && cur < end) return "active";
+  return "upcoming";
+}
+
+export interface ScheduleGapInfo {
+  missingPairs: number[];
+  fromTime: string;
+  toTime: string;
+}
+
+export function detectGapBeforeLesson(
+  lessons: DaySchedule["lessons"],
+  index: number
+): ScheduleGapInfo | null {
+  if (index <= 0 || index >= lessons.length) return null;
+  const prev = lessons[index - 1];
+  const curr = lessons[index];
+  if (curr.pairNumber - prev.pairNumber <= 1) return null;
+  const missingPairs: number[] = [];
+  for (let p = prev.pairNumber + 1; p < curr.pairNumber; p += 1) {
+    missingPairs.push(p);
+  }
+  return {
+    missingPairs,
+    fromTime: prev.timeEnd,
+    toTime: curr.timeStart,
+  };
+}
+
+function emptyBellStatus(text: string): BellStatus {
+  return {
+    text,
+    active: false,
+    activePairNumber: null,
+    nextPairNumber: null,
+    currentSubject: null,
+    currentRoom: null,
+    nextSubject: null,
+    nextRoom: null,
+    subText: null,
+    progressPercent: null,
+  };
+}
+
 export function computeBellStatus(
   now: Date,
   schedule: DaySchedule[],
@@ -251,21 +319,28 @@ export function computeBellStatus(
 ): BellStatus {
   const day = now.getDay();
   if (day === 0) {
-    return {
-      text: "Выходной",
-      active: false,
-      activePairNumber: null,
-      nextPairNumber: null,
-    };
+    return emptyBellStatus("Выходной");
   }
 
   const bells = day === 1 ? bellsMonday : bellsRegular;
-  const bellByPair = new Map<number, { start: number; end: number }>();
+  const bellByPair = new Map<
+    number,
+    { start: number; end: number; midBreakStart: number | null; midBreakEnd: number | null }
+  >();
   for (const b of bells) {
-    const start = parseMinutesStrict(b.part1.split(/[–-]/)[0] || "");
-    const end = parseMinutesStrict(b.part2.split(/[–-]/)[1] || "");
+    const p1Parts = b.part1.split(/[–-]/);
+    const p2Parts = b.part2.split(/[–-]/);
+    const start = parseMinutesStrict(p1Parts[0] || "");
+    const p1End = parseMinutesStrict(p1Parts[1] || "");
+    const p2Start = parseMinutesStrict(p2Parts[0] || "");
+    const end = parseMinutesStrict(p2Parts[1] || "");
     if (start !== null && end !== null && end > start) {
-      bellByPair.set(b.pairNumber, { start, end });
+      bellByPair.set(b.pairNumber, {
+        start,
+        end,
+        midBreakStart: p1End !== null && p2Start !== null && p2Start > p1End ? p1End : null,
+        midBreakEnd: p1End !== null && p2Start !== null && p2Start > p1End ? p2Start : null,
+      });
     }
   }
 
@@ -286,34 +361,62 @@ export function computeBellStatus(
       return dt !== null && dt.getTime() >= weekMondayTs;
     });
 
+  const formatSubText = (pairNumber: number, fallbackNext: { pairNumber: number; subject?: string } | null): string | null => {
+    const bell = bellByPair.get(pairNumber);
+    if (
+      bell &&
+      bell.midBreakStart !== null &&
+      bell.midBreakEnd !== null &&
+      cur >= bell.midBreakStart &&
+      cur < bell.midBreakEnd
+    ) {
+      return `Перерыв внутри пары · ещё ${formatMinutesRu(bell.midBreakEnd - cur)}`;
+    }
+    if (
+      bell &&
+      bell.midBreakStart !== null &&
+      cur < bell.midBreakStart
+    ) {
+      return `1-я половина · перерыв через ${formatMinutesRu(bell.midBreakStart - cur)}`;
+    }
+    if (fallbackNext) {
+      return fallbackNext.subject
+        ? `Далее: ${fallbackNext.pairNumber} п. · ${fallbackNext.subject}`
+        : `Далее: ${fallbackNext.pairNumber} пара`;
+    }
+    return null;
+  };
+
   if (hasGroupSchedule) {
     const todayDay = schedule.find((d) => d.date === todayStr);
     if (!todayDay || todayDay.lessons.length === 0) {
-      return {
-        text: "Сегодня пар нет",
-        active: false,
-        activePairNumber: null,
-        nextPairNumber: null,
-      };
+      return emptyBellStatus("Сегодня пар нет");
     }
 
-    const intervals: { pairNumber: number; start: number; end: number }[] = [];
+    const intervals: {
+      pairNumber: number;
+      start: number;
+      end: number;
+      subject: string;
+      room: string;
+    }[] = [];
     for (const l of todayDay.lessons) {
       const fallback = bellByPair.get(l.pairNumber);
       const start = parseMinutesStrict(l.timeStart) ?? fallback?.start ?? null;
       const end = parseMinutesStrict(l.timeEnd) ?? fallback?.end ?? null;
       if (start !== null && end !== null && end > start) {
-        intervals.push({ pairNumber: l.pairNumber, start, end });
+        intervals.push({
+          pairNumber: l.pairNumber,
+          start,
+          end,
+          subject: l.subject,
+          room: l.room || "",
+        });
       }
     }
 
     if (intervals.length === 0) {
-      return {
-        text: "Сегодня пар нет",
-        active: false,
-        activePairNumber: null,
-        nextPairNumber: null,
-      };
+      return emptyBellStatus("Сегодня пар нет");
     }
 
     intervals.sort((a, b) => a.start - b.start || a.end - b.end);
@@ -324,12 +427,22 @@ export function computeBellStatus(
         (best, x) => (x.end > best.end ? x : best),
         activeNow[0]
       );
-      const upcomingAfter = intervals.find((x) => x.start >= current.end);
+      const upcomingAfter = intervals.find((x) => x.start >= current.end) ?? null;
+      const progressPercent = Math.min(
+        100,
+        Math.max(0, Math.round(((cur - current.start) / (current.end - current.start)) * 100))
+      );
       return {
         text: `${current.pairNumber} пара · ещё ${formatMinutesRu(current.end - cur)}`,
         active: true,
         activePairNumber: current.pairNumber,
         nextPairNumber: upcomingAfter?.pairNumber ?? null,
+        currentSubject: current.subject,
+        currentRoom: current.room || null,
+        nextSubject: upcomingAfter?.subject ?? null,
+        nextRoom: upcomingAfter?.room || null,
+        subText: formatSubText(current.pairNumber, upcomingAfter),
+        progressPercent,
       };
     }
 
@@ -340,15 +453,16 @@ export function computeBellStatus(
         active: true,
         activePairNumber: null,
         nextPairNumber: nextLesson.pairNumber,
+        currentSubject: null,
+        currentRoom: null,
+        nextSubject: nextLesson.subject,
+        nextRoom: nextLesson.room || null,
+        subText: `${nextLesson.subject}${nextLesson.room ? ` · ауд. ${nextLesson.room}` : ""}`,
+        progressPercent: null,
       };
     }
 
-    return {
-      text: "Пары на сегодня закончились",
-      active: false,
-      activePairNumber: null,
-      nextPairNumber: null,
-    };
+    return emptyBellStatus("Пары на сегодня закончились");
   }
 
   for (const b of bells) {
@@ -360,21 +474,32 @@ export function computeBellStatus(
         active: true,
         activePairNumber: null,
         nextPairNumber: b.pairNumber,
+        currentSubject: null,
+        currentRoom: null,
+        nextSubject: null,
+        nextRoom: null,
+        subText: null,
+        progressPercent: null,
       };
     }
     if (cur >= slot.start && cur < slot.end) {
+      const progressPercent = Math.min(
+        100,
+        Math.max(0, Math.round(((cur - slot.start) / (slot.end - slot.start)) * 100))
+      );
       return {
         text: `${b.pairNumber} пара · ещё ${formatMinutesRu(slot.end - cur)}`,
         active: true,
         activePairNumber: b.pairNumber,
         nextPairNumber: null,
+        currentSubject: null,
+        currentRoom: null,
+        nextSubject: null,
+        nextRoom: null,
+        subText: formatSubText(b.pairNumber, null),
+        progressPercent,
       };
     }
   }
-  return {
-    text: "Пары на сегодня закончились",
-    active: false,
-    activePairNumber: null,
-    nextPairNumber: null,
-  };
+  return emptyBellStatus("Пары на сегодня закончились");
 }

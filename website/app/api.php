@@ -466,6 +466,9 @@ function fetch_week_schedule(?string $groupId, ?string $teacherId, DateTimeImmut
     }
 
     $json = json_decode($raw, true);
+    if (!is_array($json) || isset($json[0]['error'])) {
+        return [[], []];
+    }
     $arr = $json[0]['result']['data']['json']['data'] ?? [];
     if (!is_array($arr)) {
         return [[], []];
@@ -533,16 +536,27 @@ function fetch_schedule_for_target(?string $groupId, ?string $teacherId): array 
     $currentMonday = $now->setTime(0, 0, 0)->modify('-' . ($isoDay - 1) . ' days');
     $nextMonday = $currentMonday->modify('+7 days');
 
-    $preferNext = ($isoDay === 7);
-    $primaryMon = $preferNext ? $nextMonday : $currentMonday;
-    $secondaryMon = $preferNext ? $currentMonday : $nextMonday;
+    [$currentDays, $currentTeachers] = fetch_week_schedule($groupId, $teacherId, $currentMonday);
+    [$nextDays, $nextTeachers] = fetch_week_schedule($groupId, $teacherId, $nextMonday);
 
-    [$primaryDays, $primaryTeachers] = fetch_week_schedule($groupId, $teacherId, $primaryMon);
-    [$secondaryDays, $secondaryTeachers] = fetch_week_schedule($groupId, $teacherId, $secondaryMon);
-
-    $allTeachers = array_values(array_unique(array_merge($primaryTeachers, $secondaryTeachers)));
+    $allTeachers = array_values(array_unique(array_merge($currentTeachers, $nextTeachers)));
     sort($allTeachers);
-    $days = !empty($primaryDays) ? $primaryDays : $secondaryDays;
+
+    $mergedByDate = [];
+    foreach (array_merge($currentDays, $nextDays) as $day) {
+        $dKey = trim((string)($day['date'] ?? ''));
+        if ($dKey === '' || empty($day['lessons'])) continue;
+        $mergedByDate[$dKey] = $day;
+    }
+
+    $days = array_values($mergedByDate);
+    usort($days, static function ($a, $b) use ($now) {
+        $da = parse_ru_date((string)($a['date'] ?? ''), $now);
+        $db = parse_ru_date((string)($b['date'] ?? ''), $now);
+        $ta = $da ? $da->getTimestamp() : PHP_INT_MAX;
+        $tb = $db ? $db->getTimestamp() : PHP_INT_MAX;
+        return $ta <=> $tb;
+    });
     return [$days, $allTeachers];
 }
 

@@ -123,7 +123,7 @@ export function Titlebar({
           <button
             onClick={() => appWindow.minimize()}
             aria-label="Свернуть"
-            className="w-8 h-8 rounded-full flex items-center justify-center lg-hover transition cursor-pointer"
+            className="w-8 h-7 rounded-md flex items-center justify-center lg-hover transition cursor-pointer"
             style={{ color: "var(--text-secondary)" }}
           >
             <Minus className="w-3.5 h-3.5" />
@@ -131,7 +131,7 @@ export function Titlebar({
           <button
             onClick={() => appWindow.toggleMaximize()}
             aria-label="Развернуть"
-            className="w-8 h-8 rounded-full flex items-center justify-center lg-hover transition cursor-pointer"
+            className="w-8 h-7 rounded-md flex items-center justify-center lg-hover transition cursor-pointer"
             style={{ color: "var(--text-secondary)" }}
           >
             <Square className="w-3 h-3" />
@@ -140,7 +140,7 @@ export function Titlebar({
             onClick={() => appWindow.hide()}
             title="Свернуть в трей"
             aria-label="Свернуть в трей"
-            className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-red-500 hover:text-white transition cursor-pointer"
+            className="w-8 h-7 rounded-md flex items-center justify-center hover:bg-red-500 hover:text-white transition cursor-pointer"
             style={{ color: "var(--text-secondary)" }}
           >
             <X className="w-4 h-4" />

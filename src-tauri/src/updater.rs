@@ -1,11 +1,16 @@
-use crate::models::{
-    UpdateCheckResult, UpdateManifest, UpdateProgress, DEFAULT_UPDATE_ENDPOINT,
-};
+#[cfg(any(test, not(target_os = "android")))]
+use crate::models::UpdateProgress;
+use crate::models::{UpdateCheckResult, UpdateManifest, DEFAULT_UPDATE_ENDPOINT};
 use ed25519_dalek::{Signature, VerifyingKey};
 use futures_util::StreamExt;
 use sha2::{Digest, Sha256};
+#[cfg(any(test, not(target_os = "android")))]
 use std::path::{Path, PathBuf};
+#[cfg(any(test, not(target_os = "android")))]
 use tokio::io::AsyncWriteExt;
+
+#[cfg(any(test, not(target_os = "android")))]
+pub static UPDATE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// Embedded 32-byte Ed25519 public key used to verify official URTK Flow updates.
 /// The matching private key is kept strictly offline (DPAPI-protected) on the developer's
@@ -23,10 +28,14 @@ pub fn current_version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
 
-/// Parses a SemVer string like "1.2.3", "v1.10.0-beta.1" into (major, minor, patch).
-pub fn parse_semver(raw: &str) -> Option<(u64, u64, u64)> {
+/// Parses a SemVer string like "1.2.3" or "v1.10.0-beta.1" into (major, minor, patch, is_stable).
+pub fn parse_semver(raw: &str) -> Option<(u64, u64, u64, bool)> {
     let trimmed = raw.trim().trim_start_matches(['v', 'V']);
-    let core = trimmed.split(['-', '+']).next()?;
+    let without_build = trimmed.split('+').next()?;
+    let (core, is_stable) = match without_build.split_once('-') {
+        Some((c, _pre)) => (c, false),
+        None => (without_build, true),
+    };
     let mut parts = core.split('.');
     let major = parts.next()?.parse::<u64>().ok()?;
     let minor = parts.next().unwrap_or("0").parse::<u64>().ok()?;
@@ -34,7 +43,7 @@ pub fn parse_semver(raw: &str) -> Option<(u64, u64, u64)> {
     if parts.next().is_some() {
         return None;
     }
-    Some((major, minor, patch))
+    Some((major, minor, patch, is_stable))
 }
 
 /// Returns true strictly when `remote` is a newer semantic version than `current`.
@@ -560,6 +569,74 @@ where
     Ok(dest_path)
 }
 
+#[cfg(any(test, not(target_os = "android")))]
+pub fn strip_windows_verbatim_prefix(path: &Path) -> Result<PathBuf, String> {
+    let raw = path.to_string_lossy();
+    if raw.starts_with(r"\\?\UNC\") || raw.starts_with(r"\\?\unc\") {
+        return Err("Сетевые пути UNC для запуска установщика запрещены.".into());
+    }
+    if let Some(stripped) = raw.strip_prefix(r"\\?\") {
+        Ok(PathBuf::from(stripped))
+    } else {
+        Ok(path.to_path_buf())
+    }
+}
+
+#[cfg(any(test, not(target_os = "android")))]
+pub async fn find_verified_cached_installer(
+    manifest: &UpdateManifest,
+    updates_dir: &Path,
+) -> Option<PathBuf> {
+    if !is_newer_version(current_version(), &manifest.version) {
+        return None;
+    }
+    if validate_download_url(&manifest.download_url).is_err() {
+        return None;
+    }
+    let expected_sha = manifest.sha256.trim().to_ascii_lowercase();
+    if expected_sha.len() != 64 {
+        return None;
+    }
+    let mut rd = tokio::fs::read_dir(updates_dir).await.ok()?;
+    while let Ok(Some(entry)) = rd.next_entry().await {
+        let p = entry.path();
+        if p.extension().and_then(|e| e.to_str()) != Some("exe") {
+            continue;
+        }
+        let Ok(meta) = tokio::fs::metadata(&p).await else {
+            continue;
+        };
+        if !meta.is_file() || meta.len() != manifest.size_bytes {
+            continue;
+        }
+        let Ok(bytes) = tokio::fs::read(&p).await else {
+            continue;
+        };
+        if bytes.len() < 2 || &bytes[0..2] != b"MZ" {
+            continue;
+        }
+        let actual_hex = hex::encode(Sha256::digest(&bytes));
+        if actual_hex != expected_sha {
+            continue;
+        }
+        if verify_release_signature_v2(
+            TRUSTED_RELEASE_PUBLIC_KEY_HEX,
+            &manifest.version,
+            &manifest.published_at,
+            &manifest.notes,
+            &actual_hex,
+            bytes.len() as u64,
+            &manifest.download_url,
+            &manifest.signature_v2,
+        )
+        .is_ok()
+        {
+            return Some(p);
+        }
+    }
+    None
+}
+
 /// Launches the verified NSIS installer in passive in-place update mode (`/P /UPDATE /R`)
 /// after verifying its canonical path resides strictly inside `expected_dir`.
 #[cfg(any(test, not(target_os = "android")))]
@@ -576,7 +653,9 @@ pub fn launch_installer_and_exit(installer_path: &Path, expected_dir: &Path) -> 
         return Err("Нарушена целостность пути установщика обновления.".into());
     }
 
-    std::process::Command::new(&canon_file)
+    let launch_path = strip_windows_verbatim_prefix(&canon_file)?;
+
+    std::process::Command::new(&launch_path)
         .args(["/P", "/UPDATE", "/R"])
         .spawn()
         .map_err(|e| format!("Не удалось запустить установщик обновления: {e}"))?;
@@ -615,10 +694,22 @@ mod tests {
         assert!(is_newer_version("1.0.0", "1.1.0"));
         assert!(is_newer_version("1.2.0", "1.10.0"));
         assert!(is_newer_version("1.0.0", "v2.0.0"));
+        assert!(is_newer_version("1.4.3", "1.5.0-beta.1"));
+        assert!(is_newer_version("1.5.0-beta.1", "1.5.0"));
+        assert!(!is_newer_version("1.5.0", "1.5.0-beta.1"));
         assert!(!is_newer_version("1.1.0", "1.1.0"));
         assert!(!is_newer_version("1.2.0", "1.1.9"));
         assert!(!is_newer_version("2.0.0", "1.9.9"));
         assert!(!is_newer_version("1.2.0", "1.2.0.1"));
+    }
+
+    #[test]
+    fn strip_windows_verbatim_prefix_handles_drive_and_rejects_unc() {
+        assert_eq!(
+            strip_windows_verbatim_prefix(Path::new(r"\\?\C:\Users\test\setup.exe")).unwrap(),
+            PathBuf::from(r"C:\Users\test\setup.exe")
+        );
+        assert!(strip_windows_verbatim_prefix(Path::new(r"\\?\UNC\server\share\evil.exe")).is_err());
     }
 
     #[test]

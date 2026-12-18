@@ -7,10 +7,12 @@ pub fn launched_via_autostart() -> bool {
     std::env::args().any(|arg| arg == "--autostart")
 }
 
+#[cfg(any(test, target_os = "windows"))]
 pub fn format_run_command(exe_path: &str) -> String {
     format!("\"{}\" --autostart", exe_path)
 }
 
+#[cfg(any(test, all(target_os = "windows", not(debug_assertions))))]
 pub fn needs_path_update(existing_cmd: &str, current_exe: &str) -> bool {
     let existing = existing_cmd.trim();
     if existing.is_empty() {
@@ -49,6 +51,7 @@ pub fn ensure_current_exe_if_enabled() -> bool {
 }
 
 #[cfg(not(target_os = "windows"))]
+#[allow(dead_code)]
 pub fn ensure_current_exe_if_enabled() -> bool {
     false
 }

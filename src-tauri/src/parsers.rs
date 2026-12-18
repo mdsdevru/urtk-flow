@@ -4,7 +4,7 @@ use crate::models::{
 };
 use chrono::{DateTime, Datelike, Duration, FixedOffset, NaiveDate, Utc, Weekday};
 use futures_util::StreamExt;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 pub const CONSULTATIONS_SHEET_ID: &str = "1xKpaWPKBcv-emcRpAfYRCK767D8dLiYnJjnzvOgBies";
 pub const CONSULTATIONS_HTMLVIEW_URL: &str =
@@ -108,6 +108,10 @@ pub(crate) fn parse_navigator_drive_urls(html: &str) -> HashMap<String, String> 
 }
 
 async fn read_bounded_bytes(resp: reqwest::Response, max_bytes: usize) -> Result<Vec<u8>, String> {
+    let status = resp.status();
+    if !status.is_success() {
+        return Err(format!("Сервер вернул HTTP {}", status.as_u16()));
+    }
     if let Some(cl) = resp.content_length() {
         if cl as usize > max_bytes {
             return Err("Ответ сервера превышает допустимый размер.".into());
@@ -342,7 +346,7 @@ pub async fn fetch_directory() -> Result<(Vec<GroupInfo>, Vec<TeacherInfo>), Str
                             // Filter only real URTK group titles (contain '-' and digits, e.g. ИсР-101)
                             if title_val.contains('-')
                                 && title_val.chars().any(|c| c.is_ascii_digit())
-                                && title_val.len() <= 20
+                                && title_val.chars().count() <= 20
                                 && !id_val.contains('/')
                                 && !seen_ids.contains(id_val)
                             {
@@ -494,16 +498,28 @@ async fn fetch_week_schedule(
     let body = read_bounded_bytes(resp, MAX_PARSER_RESPONSE_BYTES).await?;
     let val: serde_json::Value = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
 
+    if let Some(err_obj) = val.get(0).and_then(|v| v.get("error")) {
+        let msg = err_obj
+            .get("json")
+            .and_then(|j| j.get("message"))
+            .and_then(|m| m.as_str())
+            .or_else(|| err_obj.get("message").and_then(|m| m.as_str()))
+            .unwrap_or("Ошибка API Академикса");
+        return Err(msg.to_string());
+    }
+
     let mut days = Vec::new();
     let mut teachers_set: HashSet<String> = HashSet::new();
 
-    if let Some(arr) = val
+    let arr = val
         .get(0)
         .and_then(|v| v.get("result"))
         .and_then(|v| v.get("data"))
         .and_then(|v| v.get("json"))
         .and_then(|v| v.get("data"))
         .and_then(|v| v.as_array())
+        .ok_or_else(|| "Неожиданный формат ответа расписания".to_string())?;
+
     {
         for day_val in arr {
             let start_str = day_val.get("start").and_then(|v| v.as_str()).unwrap_or("");
@@ -589,6 +605,24 @@ async fn fetch_week_schedule(
     Ok((days, teachers))
 }
 
+fn merge_two_week_days(
+    primary_days: Vec<DaySchedule>,
+    secondary_days: Vec<DaySchedule>,
+) -> Vec<DaySchedule> {
+    let mut by_key: BTreeMap<(i32, u32, u32, String), DaySchedule> = BTreeMap::new();
+    for day in primary_days.into_iter().chain(secondary_days.into_iter()) {
+        let sort_key = if let Ok(d) = NaiveDate::parse_from_str(day.date.trim(), "%d.%m.%Y") {
+            (d.year(), d.month(), d.day(), day.date.clone())
+        } else {
+            (9999, 12, 31, day.date.clone())
+        };
+        by_key.entry(sort_key).or_insert(day);
+    }
+    by_key.into_values().collect()
+}
+
+/// Fetches schedule for a student group or a teacher across current + next week,
+/// merging both weeks chronologically and deduplicating by date.
 async fn fetch_schedule_for_target(
     group_id: Option<&str>,
     teacher_id: Option<&str>,
@@ -606,7 +640,6 @@ async fn fetch_schedule_for_target(
     let current_monday: NaiveDate = now_ekb.date_naive() - Duration::days(days_from_mon);
     let next_monday: NaiveDate = current_monday + Duration::days(7);
 
-    // If today is Sunday, prioritize next week (starting tomorrow Monday)
     let prefer_next_week = now_ekb.weekday() == Weekday::Sun;
 
     let (primary_mon, secondary_mon) = if prefer_next_week {
@@ -615,25 +648,30 @@ async fn fetch_schedule_for_target(
         (current_monday, next_monday)
     };
 
-    let (primary_days, primary_teachers) =
-        fetch_week_schedule(&client, group_id, teacher_id, primary_mon)
-            .await
-            .unwrap_or_default();
-    let (secondary_days, secondary_teachers) =
+    let (primary_res, secondary_res) = tokio::join!(
+        fetch_week_schedule(&client, group_id, teacher_id, primary_mon),
         fetch_week_schedule(&client, group_id, teacher_id, secondary_mon)
-            .await
-            .unwrap_or_default();
+    );
+
+    let (primary_days, primary_teachers, primary_err) = match primary_res {
+        Ok((d, t)) => (d, t, None),
+        Err(e) => (Vec::new(), Vec::new(), Some(e)),
+    };
+    let (secondary_days, secondary_teachers, secondary_err) = match secondary_res {
+        Ok((d, t)) => (d, t, None),
+        Err(e) => (Vec::new(), Vec::new(), Some(e)),
+    };
+
+    if let (Some(e1), Some(_)) = (&primary_err, &secondary_err) {
+        return Err(e1.clone());
+    }
 
     let mut all_teachers: HashSet<String> = primary_teachers.into_iter().collect();
     all_teachers.extend(secondary_teachers);
     let mut teachers: Vec<String> = all_teachers.into_iter().collect();
     teachers.sort();
 
-    let days = if !primary_days.is_empty() {
-        primary_days
-    } else {
-        secondary_days
-    };
+    let days = merge_two_week_days(primary_days, secondary_days);
 
     Ok((days, teachers))
 }
@@ -1071,5 +1109,18 @@ mod parser_security_tests {
         assert_eq!(parsed_teachers.len(), 1);
         assert_eq!(parsed_teachers[0].id, "alfereva-ov");
         assert_eq!(parsed_teachers[0].name, "Алферьева О.В.");
+
+        let w1 = vec![
+            DaySchedule { date: "21.12.2026".into(), weekday: "Понедельник".into(), lessons: vec![] },
+        ];
+        let w2 = vec![
+            DaySchedule { date: "19.12.2026".into(), weekday: "Суббота".into(), lessons: vec![] },
+            DaySchedule { date: "21.12.2026".into(), weekday: "Понедельник (дубль)".into(), lessons: vec![] },
+        ];
+        let merged = merge_two_week_days(w1, w2);
+        assert_eq!(merged.len(), 2);
+        assert_eq!(merged[0].date, "19.12.2026");
+        assert_eq!(merged[1].date, "21.12.2026");
+        assert_eq!(merged[1].weekday, "Понедельник");
     }
 }
