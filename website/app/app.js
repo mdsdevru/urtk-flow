@@ -1657,7 +1657,7 @@ function renderMaterialsGroups() {
   }
   listEl.innerHTML = filtered
     .map((g) => {
-      const safeDrive = sanitizeExternalUrl(g.driveUrl);
+      const safeDrive = safeHttpUrl(g.driveUrl);
       const driveBtn = safeDrive
         ? `<a class="g-chip" href="${escapeHtml(safeDrive)}" target="_blank" rel="noopener noreferrer">Диск ↗</a>`
         : "";
