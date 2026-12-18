@@ -33,10 +33,10 @@ Options -Indexes
     SetEnvIf Origin "^https://(flow\.)?mdsdev\.ru$" CORS_ALLOW_ORIGIN=$0
 </IfModule>
 
-<Files "latest.json">
+<FilesMatch "^latest(-android)?\.json$">
     Header set Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
     Header set Pragma "no-cache"
     Header set Access-Control-Allow-Origin "%{CORS_ALLOW_ORIGIN}e" env=CORS_ALLOW_ORIGIN
     Header merge Vary "Origin"
     ForceType "application/json; charset=utf-8"
-</Files>
+</FilesMatch>
