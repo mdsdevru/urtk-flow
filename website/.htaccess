@@ -3,6 +3,10 @@ Options -Indexes
 <IfModule mod_rewrite.c>
     RewriteEngine On
 
+    # Allow Let's Encrypt HTTP-01 validation without redirect or hidden-dir block
+    RewriteCond %{REQUEST_URI} ^/\.well-known/ [NC]
+    RewriteRule ^ - [L]
+
     # Force HTTPS for update.flow.mdsdev.ru without redirecting hostname (updater forbids redirects)
     RewriteCond %{HTTP_HOST} ^update\.flow\.mdsdev\.ru$ [NC]
     RewriteCond %{HTTPS} !=on

@@ -6,11 +6,16 @@ AddType application/manifest+json .webmanifest
     RewriteEngine On
     RewriteOptions InheritBefore
 
+    # Allow Let's Encrypt HTTP-01 validation without redirect or hidden-dir block
+    RewriteCond %{REQUEST_URI} ^/\.well-known/ [NC]
+    RewriteRule ^ - [L]
+
     # Explicit HTTPS enforcement with fixed canonical host + hidden/cache blocking
     RewriteCond %{HTTPS} !=on
     RewriteCond %{HTTP:X-Forwarded-Proto} !https [NC]
     RewriteRule ^ https://flow.mdsdev.ru%{REQUEST_URI} [L,R=301]
 
+    RewriteCond %{REQUEST_URI} !^/\.well-known/
     RewriteRule (^|/)\. - [F,L]
     RewriteRule ^\.cache(/|$) - [F,L]
 </IfModule>
