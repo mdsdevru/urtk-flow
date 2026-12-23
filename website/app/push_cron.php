@@ -1,9 +1,56 @@
 <?php
 declare(strict_types=1);
 
+function push_cron_resolve_private_dir(): string {
+    $envDir = getenv('URTK_PRIVATE_DIR');
+    if (is_string($envDir) && $envDir !== '') {
+        return rtrim($envDir, "/\\");
+    }
+    $cur = __DIR__;
+    for ($i = 0; $i < 6; $i++) {
+        $next = dirname($cur);
+        if ($next === $cur) {
+            break;
+        }
+        $candidate = rtrim($next, "/\\") . '/private';
+        if (is_file($candidate . '/metrics_config.php') && is_readable($candidate . '/metrics_config.php')) {
+            return $candidate;
+        }
+        $cur = $next;
+    }
+    if (function_exists('posix_geteuid') && function_exists('posix_getpwuid')) {
+        $info = @posix_getpwuid(@posix_geteuid());
+        if (is_array($info) && !empty($info['dir']) && is_string($info['dir']) && is_dir($info['dir'])) {
+            return rtrim($info['dir'], "/\\") . '/private';
+        }
+    }
+    $home = getenv('HOME');
+    if (is_string($home) && $home !== '' && is_dir($home)) {
+        return rtrim($home, "/\\") . '/private';
+    }
+    return dirname(__DIR__, 2) . '/private';
+}
+
 if (PHP_SAPI !== 'cli') {
-    http_response_code(403);
-    exit;
+    $authorized = false;
+    if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+        $token = trim((string)($_SERVER['HTTP_X_CRON_TOKEN'] ?? ''));
+        $cfgPath = push_cron_resolve_private_dir() . '/metrics_config.php';
+        if (strlen($token) >= 32 && is_file($cfgPath) && is_readable($cfgPath)) {
+            $cfg = @include $cfgPath;
+            $expected = is_array($cfg) ? (string)($cfg['cron_secret'] ?? '') : '';
+            if (strlen($expected) >= 32 && hash_equals($expected, $token)) {
+                $authorized = true;
+            }
+        }
+    }
+    if (!$authorized) {
+        http_response_code(403);
+        header('Content-Type: text/plain; charset=utf-8');
+        exit('Forbidden');
+    }
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
 }
 
 define('URTK_API_LIB', true);

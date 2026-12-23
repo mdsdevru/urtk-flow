@@ -2,7 +2,19 @@ Options -Indexes
 
 <IfModule mod_rewrite.c>
     RewriteEngine On
-    # Force HTTPS with fixed canonical hostname (prevents Host Header Injection)
+
+    # Force HTTPS for update.flow.mdsdev.ru without redirecting hostname (updater forbids redirects)
+    RewriteCond %{HTTP_HOST} ^update\.flow\.mdsdev\.ru$ [NC]
+    RewriteCond %{HTTPS} !=on
+    RewriteCond %{HTTP:X-Forwarded-Proto} !https [NC]
+    RewriteRule ^ https://update.flow.mdsdev.ru%{REQUEST_URI} [L,R=301]
+
+    # Internally serve update manifests when update.flow.mdsdev.ru is aliased to flow.mdsdev.ru
+    RewriteCond %{HTTP_HOST} ^update\.flow\.mdsdev\.ru$ [NC]
+    RewriteRule ^(latest(?:-android)?\.json)$ /updates/$1 [L]
+
+    # Force HTTPS with fixed canonical hostname for flow.mdsdev.ru (prevents Host Header Injection)
+    RewriteCond %{HTTP_HOST} !^update\.flow\.mdsdev\.ru$ [NC]
     RewriteCond %{HTTPS} !=on
     RewriteCond %{HTTP:X-Forwarded-Proto} !https [NC]
     RewriteRule ^ https://flow.mdsdev.ru%{REQUEST_URI} [L,R=301]

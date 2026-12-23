@@ -33,34 +33,69 @@ function csv_safe_cell(string $value): string
     return $value;
 }
 
-function read_latest_manifest(array $candidates): ?array
+function read_latest_manifest(array $candidates, ?string $fallbackUrl = null): ?array
 {
+    $decode = static function (string $raw): ?array {
+        $decoded = json_decode($raw, true);
+        if (!is_array($decoded)) {
+            return null;
+        }
+        return [
+            'version' => (string)($decoded['version'] ?? ''),
+            'publishedAt' => (string)($decoded['publishedAt'] ?? ''),
+            'sizeBytes' => (int)($decoded['sizeBytes'] ?? 0),
+            'signedV2' => !empty($decoded['signatureV2']),
+        ];
+    };
+
     foreach ($candidates as $path) {
         if (is_file($path) && is_readable($path)) {
             $raw = @file_get_contents($path);
             if (is_string($raw) && $raw !== '') {
-                $decoded = json_decode($raw, true);
-                if (is_array($decoded)) {
-                    return [
-                        'version' => (string)($decoded['version'] ?? ''),
-                        'publishedAt' => (string)($decoded['publishedAt'] ?? ''),
-                        'sizeBytes' => (int)($decoded['sizeBytes'] ?? 0),
-                        'signedV2' => !empty($decoded['signatureV2']),
-                    ];
+                $parsed = $decode($raw);
+                if ($parsed !== null) {
+                    return $parsed;
                 }
             }
         }
     }
+
+    if ($fallbackUrl !== null && function_exists('curl_init') && str_starts_with($fallbackUrl, 'https://')) {
+        $ch = curl_init($fallbackUrl);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_CONNECTTIMEOUT => 2,
+            CURLOPT_TIMEOUT => 3,
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
+            CURLOPT_FOLLOWLOCATION => false,
+        ]);
+        $raw = curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        if ($code >= 200 && $code < 300 && is_string($raw) && $raw !== '') {
+            return $decode($raw);
+        }
+    }
+
     return null;
 }
 
 function count_push_subscribers(): int
 {
-    $candidates = [
-        '/var/www/u3738161/data/www/flow.mdsdev.ru/app/.cache/push_subs.json',
-        dirname(__DIR__, 2) . '/flow.mdsdev.ru/app/.cache/push_subs.json',
-        '/var/www/u3738161/data/www/flow.mdsdev.ru/app/_urtk_cache/push_subscriptions.json',
-    ];
+    $candidates = [];
+    $home = metrics_account_home();
+    if ($home !== null) {
+        $candidates[] = $home . '/flow.mdsdev.ru/public_html/app/.cache/push_subs.json';
+        $candidates[] = $home . '/domains/flow.mdsdev.ru/public_html/app/.cache/push_subs.json';
+        $candidates[] = $home . '/www/flow.mdsdev.ru/app/.cache/push_subs.json';
+        $candidates[] = $home . '/domains/mdsdev.ru/public_html/flow/app/.cache/push_subs.json';
+    }
+    $candidates[] = dirname(__DIR__, 4) . '/flow.mdsdev.ru/public_html/app/.cache/push_subs.json';
+    $candidates[] = dirname(__DIR__, 3) . '/flow.mdsdev.ru/app/.cache/push_subs.json';
+    $candidates[] = dirname(__DIR__, 2) . '/flow.mdsdev.ru/app/.cache/push_subs.json';
+    $candidates[] = dirname(__DIR__, 2) . '/flow/app/.cache/push_subs.json';
+
     foreach ($candidates as $path) {
         if (is_file($path) && is_readable($path)) {
             $raw = @file_get_contents($path);
@@ -72,10 +107,13 @@ function count_push_subscribers(): int
             }
         }
     }
-    $globDirs = [
-        '/var/www/u3738161/data/www/flow.mdsdev.ru/app/.cache/push_subs_*.json',
-        '/var/www/u3738161/data/www/flow.mdsdev.ru/app/_urtk_cache/push_subs_*.json',
-    ];
+
+    $globDirs = [];
+    if ($home !== null) {
+        $globDirs[] = $home . '/flow.mdsdev.ru/public_html/app/.cache/push_subs_*.json';
+        $globDirs[] = $home . '/domains/flow.mdsdev.ru/public_html/app/.cache/push_subs_*.json';
+        $globDirs[] = $home . '/www/flow.mdsdev.ru/app/.cache/push_subs_*.json';
+    }
     $total = 0;
     foreach ($globDirs as $pattern) {
         $files = glob($pattern);
@@ -290,20 +328,38 @@ if ($action === 'overview') {
     )->fetchAll();
 
     $dbFile = metrics_private_dir() . '/urtk_metrics.sqlite';
+    $home = metrics_account_home();
+    $winManifestCandidates = [];
+    $andManifestCandidates = [];
+    if ($home !== null) {
+        $winManifestCandidates[] = $home . '/update.flow.mdsdev.ru/public_html/latest.json';
+        $winManifestCandidates[] = $home . '/flow.mdsdev.ru/public_html/updates/latest.json';
+        $winManifestCandidates[] = $home . '/domains/update.flow.mdsdev.ru/public_html/latest.json';
+        $winManifestCandidates[] = $home . '/domains/flow.mdsdev.ru/public_html/updates/latest.json';
+        $winManifestCandidates[] = $home . '/www/update.flow.mdsdev.ru/latest.json';
+        $winManifestCandidates[] = $home . '/www/flow.mdsdev.ru/updates/latest.json';
+        $andManifestCandidates[] = $home . '/update.flow.mdsdev.ru/public_html/latest-android.json';
+        $andManifestCandidates[] = $home . '/flow.mdsdev.ru/public_html/updates/latest-android.json';
+        $andManifestCandidates[] = $home . '/domains/update.flow.mdsdev.ru/public_html/latest-android.json';
+        $andManifestCandidates[] = $home . '/domains/flow.mdsdev.ru/public_html/updates/latest-android.json';
+        $andManifestCandidates[] = $home . '/www/update.flow.mdsdev.ru/latest-android.json';
+        $andManifestCandidates[] = $home . '/www/flow.mdsdev.ru/updates/latest-android.json';
+    }
+    $winManifestCandidates[] = dirname(__DIR__, 4) . '/update.flow.mdsdev.ru/public_html/latest.json';
+    $winManifestCandidates[] = dirname(__DIR__, 4) . '/flow.mdsdev.ru/public_html/updates/latest.json';
+    $winManifestCandidates[] = dirname(__DIR__, 2) . '/flow/updates/latest.json';
+    $andManifestCandidates[] = dirname(__DIR__, 4) . '/update.flow.mdsdev.ru/public_html/latest-android.json';
+    $andManifestCandidates[] = dirname(__DIR__, 4) . '/flow.mdsdev.ru/public_html/updates/latest-android.json';
+    $andManifestCandidates[] = dirname(__DIR__, 2) . '/flow/updates/latest-android.json';
+
     $infra = [
         'ekbTime' => $nowEkb->format('d.m.Y H:i:s'),
         'phpVersion' => PHP_VERSION,
         'sqliteVersion' => (string)$pdo->query('SELECT sqlite_version()')->fetchColumn(),
         'dbSizeBytes' => is_file($dbFile) ? (int)filesize($dbFile) : 0,
         'pushSubscribers' => count_push_subscribers(),
-        'windowsLatest' => read_latest_manifest([
-            '/var/www/u3738161/data/www/update.flow.mdsdev.ru/latest.json',
-            '/var/www/u3738161/data/www/flow.mdsdev.ru/updates/latest.json',
-        ]),
-        'androidLatest' => read_latest_manifest([
-            '/var/www/u3738161/data/www/update.flow.mdsdev.ru/latest-android.json',
-            '/var/www/u3738161/data/www/flow.mdsdev.ru/updates/latest-android.json',
-        ]),
+        'windowsLatest' => read_latest_manifest($winManifestCandidates, 'https://update.flow.mdsdev.ru/latest.json'),
+        'androidLatest' => read_latest_manifest($andManifestCandidates, 'https://update.flow.mdsdev.ru/latest-android.json'),
     ];
 
     echo json_encode([

@@ -24,13 +24,47 @@ function metrics_send_security_headers(bool $isJson = false): void
     }
 }
 
+function metrics_account_home(): ?string
+{
+    if (function_exists('posix_geteuid') && function_exists('posix_getpwuid')) {
+        $info = @posix_getpwuid(@posix_geteuid());
+        if (is_array($info) && !empty($info['dir']) && is_string($info['dir']) && is_dir($info['dir'])) {
+            return rtrim($info['dir'], "/\\");
+        }
+    }
+    $home = getenv('HOME');
+    if (is_string($home) && $home !== '' && is_dir($home)) {
+        return rtrim($home, "/\\");
+    }
+    return null;
+}
+
 function metrics_private_dir(): string
 {
     $envDir = getenv('URTK_PRIVATE_DIR');
-    if (is_string($envDir) && $envDir !== '' && is_dir($envDir)) {
+    if (is_string($envDir) && $envDir !== '') {
         return rtrim($envDir, "/\\");
     }
-    return '/var/www/u3738161/data/private';
+    $cur = __DIR__;
+    for ($i = 0; $i < 6; $i++) {
+        $next = dirname($cur);
+        if ($next === $cur) {
+            break;
+        }
+        $candidate = rtrim($next, "/\\") . '/private';
+        if (is_file($candidate . '/metrics_config.php') && is_readable($candidate . '/metrics_config.php')) {
+            return $candidate;
+        }
+        $cur = $next;
+    }
+    $home = metrics_account_home();
+    if ($home !== null) {
+        $candidate = $home . '/private';
+        if (is_dir($candidate) || @mkdir($candidate, 0700, true)) {
+            return $candidate;
+        }
+    }
+    return dirname(__DIR__, 2) . '/private';
 }
 
 function metrics_load_config(): array

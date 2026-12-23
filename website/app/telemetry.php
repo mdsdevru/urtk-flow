@@ -92,17 +92,87 @@ $eventRaw = strtolower(trim((string)($data['event'] ?? 'heartbeat')));
 $allowedEvents = ['app_start', 'heartbeat', 'sync', 'update_ready', 'pwa_open'];
 $event = in_array($eventRaw, $allowedEvents, true) ? $eventRaw : 'heartbeat';
 
-$privateDir = '/var/www/u3738161/data/private';
-if (!is_dir($privateDir)) {
-    $fallbackDir = dirname(__DIR__, 2) . '/private';
-    if (is_dir($fallbackDir) || @mkdir($privateDir, 0700, true) === false) {
-        if (!is_dir($privateDir)) {
-            $privateDir = $fallbackDir;
+function urtk_resolve_private_dir(): string
+{
+    $envDir = getenv('URTK_PRIVATE_DIR');
+    if (is_string($envDir) && $envDir !== '') {
+        return rtrim($envDir, "/\\");
+    }
+    $cur = __DIR__;
+    for ($i = 0; $i < 6; $i++) {
+        $next = dirname($cur);
+        if ($next === $cur) {
+            break;
+        }
+        $candidate = rtrim($next, "/\\") . '/private';
+        if (is_file($candidate . '/metrics_config.php') && is_readable($candidate . '/metrics_config.php')) {
+            return $candidate;
+        }
+        $cur = $next;
+    }
+    if (function_exists('posix_geteuid') && function_exists('posix_getpwuid')) {
+        $info = @posix_getpwuid(@posix_geteuid());
+        if (is_array($info) && !empty($info['dir']) && is_string($info['dir']) && is_dir($info['dir'])) {
+            $candidate = rtrim($info['dir'], "/\\") . '/private';
+            if (is_dir($candidate) || @mkdir($candidate, 0700, true)) {
+                return $candidate;
+            }
         }
     }
+    $home = getenv('HOME');
+    if (is_string($home) && $home !== '' && is_dir($home)) {
+        $candidate = rtrim($home, "/\\") . '/private';
+        if (is_dir($candidate) || @mkdir($candidate, 0700, true)) {
+            return $candidate;
+        }
+    }
+    return dirname(__DIR__, 2) . '/private';
 }
+
+$privateDir = urtk_resolve_private_dir();
 if (!is_dir($privateDir)) {
     @mkdir($privateDir, 0700, true);
+}
+
+// Isolated multi-UID hosting (e.g. Beget): forward validated telemetry to metrics ingest endpoint
+$forwardPath = $privateDir . '/metrics_forward.php';
+if (is_file($forwardPath) && is_readable($forwardPath) && function_exists('curl_init')) {
+    $fwdCfg = @include $forwardPath;
+    $ingestUrl = is_array($fwdCfg) ? trim((string)($fwdCfg['ingest_url'] ?? '')) : '';
+    $ingestSecret = is_array($fwdCfg) ? trim((string)($fwdCfg['ingest_secret'] ?? '')) : '';
+    if ($ingestUrl !== '' && strlen($ingestSecret) >= 32) {
+        $clientIp = trim((string)($_SERVER['REMOTE_ADDR'] ?? ''));
+        $clientUa = str_replace(["\r", "\n"], ' ', (string)($_SERVER['HTTP_USER_AGENT'] ?? ''));
+        $ch = curl_init($ingestUrl);
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => $raw,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_CONNECTTIMEOUT => 3,
+            CURLOPT_TIMEOUT => 6,
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_HTTPHEADER => [
+                'Content-Type: application/json',
+                'X-Ingest-Secret: ' . $ingestSecret,
+                'X-Client-IP: ' . $clientIp,
+                'X-Forwarded-User-Agent: ' . $clientUa,
+            ],
+        ]);
+        $respBody = curl_exec($ch);
+        $respCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        if ($respBody === false || $respCode === 0) {
+            http_response_code(502);
+            echo json_encode(['ok' => false, 'error' => 'Telemetry forward failed'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+        http_response_code($respCode >= 100 ? $respCode : 502);
+        echo is_string($respBody) && $respBody !== '' ? $respBody : json_encode(['ok' => $respCode >= 200 && $respCode < 300]);
+        exit;
+    }
 }
 
 $configPath = $privateDir . '/metrics_config.php';
