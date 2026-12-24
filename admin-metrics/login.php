@@ -84,6 +84,7 @@ if ($att && (int)$att['locked_until'] > $now) {
 }
 
 $csrfToken = metrics_csrf_token();
+$cssVer = (int)(@filemtime(__DIR__ . '/metrics.css') ?: 2);
 ?>
 <!doctype html>
 <html lang="ru">
@@ -92,7 +93,7 @@ $csrfToken = metrics_csrf_token();
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex, nofollow" />
     <title>Вход · URTK Flow Metrics</title>
-    <link rel="stylesheet" href="/secure/metrics/metrics.css" />
+    <link rel="stylesheet" href="/secure/metrics/metrics.css?v=<?= $cssVer ?>" />
   </head>
   <body class="login-body">
     <main class="login-wrap">

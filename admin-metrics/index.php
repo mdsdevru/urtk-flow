@@ -14,6 +14,8 @@ if (!metrics_is_authenticated()) {
 
 $adminUser = (string)($_SESSION['auth_user'] ?? 'admin');
 $csrfToken = metrics_csrf_token();
+$cssVer = (int)(@filemtime(__DIR__ . '/metrics.css') ?: 2);
+$jsVer = (int)(@filemtime(__DIR__ . '/metrics.js') ?: 2);
 ?>
 <!doctype html>
 <html lang="ru">
@@ -23,7 +25,7 @@ $csrfToken = metrics_csrf_token();
     <meta name="robots" content="noindex, nofollow" />
     <meta name="csrf-token" content="<?= metrics_h($csrfToken) ?>" />
     <title>URTK Flow · Метрика и устройства</title>
-    <link rel="stylesheet" href="/secure/metrics/metrics.css" />
+    <link rel="stylesheet" href="/secure/metrics/metrics.css?v=<?= $cssVer ?>" />
   </head>
   <body>
     <header class="topbar">
@@ -135,7 +137,7 @@ $csrfToken = metrics_csrf_token();
       <section class="card panel maint-panel" id="maintenance-panel" aria-label="Управление экраном технических работ">
         <div class="panel-head panel-head-wrap">
           <div class="maint-head-left">
-            <img src="/assets/spark/spark-base.webp" alt="Спарк" class="maint-head-avatar" />
+            <img src="/assets/spark/spark-base.webp" alt="Спарк" class="maint-head-avatar" width="44" height="44" />
             <div>
               <h2 class="panel-title">Спарк · Экран технических работ</h2>
               <p class="panel-sub" id="maint-status-sub">Все площадки работают в обычном режиме</p>
@@ -160,23 +162,23 @@ $csrfToken = metrics_csrf_token();
               </div>
               <div class="maint-scenes" id="maint-scenes">
                 <button type="button" class="scene-card active" data-mscene="repair">
-                  <img src="/assets/spark/spark-repair.webp" alt="" />
+                  <img src="/assets/spark/spark-repair.webp" alt="" width="56" height="56" />
                   <span>Ремонт</span>
                 </button>
                 <button type="button" class="scene-card" data-mscene="overload">
-                  <img src="/assets/spark/spark-overload.webp" alt="" />
+                  <img src="/assets/spark/spark-overload.webp" alt="" width="56" height="56" />
                   <span>Перегрузка</span>
                 </button>
                 <button type="button" class="scene-card" data-mscene="update">
-                  <img src="/assets/spark/spark-update.webp" alt="" />
+                  <img src="/assets/spark/spark-update.webp" alt="" width="56" height="56" />
                   <span>Обновление</span>
                 </button>
                 <button type="button" class="scene-card" data-mscene="emergency">
-                  <img src="/assets/spark/spark-emergency.webp" alt="" />
+                  <img src="/assets/spark/spark-emergency.webp" alt="" width="56" height="56" />
                   <span>Авария</span>
                 </button>
                 <button type="button" class="scene-card" data-mscene="migration">
-                  <img src="/assets/spark/spark-migration.webp" alt="" />
+                  <img src="/assets/spark/spark-migration.webp" alt="" width="56" height="56" />
                   <span>Переезд</span>
                 </button>
               </div>
@@ -227,7 +229,7 @@ $csrfToken = metrics_csrf_token();
             <div class="maint-label">Живой предпросмотр</div>
             <div class="maint-preview-card" id="maint-preview">
               <div class="mp-badge" id="mp-badge">ТЕХНИЧЕСКИЕ РАБОТЫ</div>
-              <img id="mp-img" src="/assets/spark/spark-repair.webp" alt="Предпросмотр Спарка" class="mp-img" />
+              <img id="mp-img" src="/assets/spark/spark-repair.webp" alt="Предпросмотр Спарка" class="mp-img" width="148" height="148" />
               <div class="mp-title" id="mp-title">Технические работы</div>
               <div class="mp-msg" id="mp-msg">Спарк подкручивает гайки на сервере — скоро вернёмся в строй.</div>
               <div class="mp-eta hidden" id="mp-eta"></div>
@@ -401,6 +403,6 @@ $csrfToken = metrics_csrf_token();
     </div>
 
     <div class="toast hidden" id="metrics-toast"></div>
-    <script src="/secure/metrics/metrics.js"></script>
+    <script src="/secure/metrics/metrics.js?v=<?= $jsVer ?>"></script>
   </body>
 </html>
