@@ -1501,3 +1501,63 @@ button {
 .sha-copy-btn:hover {
   background: rgba(255, 255, 255, 0.1);
 }
+
+/* =========================================
+   FAQ ACCORDION
+   ========================================= */
+.faq-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 860px;
+}
+
+.faq-item {
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  transition: border-color 0.18s ease, background 0.18s ease;
+}
+
+.faq-item[open] {
+  border-color: var(--border-strong);
+  background: rgba(255, 255, 255, 0.038);
+}
+
+.faq-q {
+  list-style: none;
+  cursor: pointer;
+  padding: 20px 24px;
+  font-size: 16.5px;
+  font-weight: 500;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.faq-q::-webkit-details-marker {
+  display: none;
+}
+
+.faq-q::after {
+  content: "+";
+  font-family: "JetBrains Mono", monospace;
+  font-size: 18px;
+  color: var(--accent-text);
+  flex-shrink: 0;
+  transition: transform 0.18s ease;
+}
+
+.faq-item[open] .faq-q::after {
+  content: "−";
+}
+
+.faq-answer {
+  margin: 0;
+  padding: 0 24px 22px;
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}

@@ -17,6 +17,10 @@ Options -Indexes
     RewriteCond %{HTTP_HOST} ^update\.flow\.mdsdev\.ru$ [NC]
     RewriteRule ^(latest(?:-android)?\.json)$ /updates/$1 [L]
 
+    # Canonical non-www + HTTPS redirect for flow.mdsdev.ru (never touch update.flow.mdsdev.ru)
+    RewriteCond %{HTTP_HOST} ^www\.flow\.mdsdev\.ru$ [NC]
+    RewriteRule ^ https://flow.mdsdev.ru%{REQUEST_URI} [L,R=301]
+
     # Force HTTPS with fixed canonical hostname for flow.mdsdev.ru (prevents Host Header Injection)
     RewriteCond %{HTTP_HOST} !^update\.flow\.mdsdev\.ru$ [NC]
     RewriteCond %{HTTPS} !=on

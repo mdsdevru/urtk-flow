@@ -6,21 +6,33 @@
     <title>URTK Flow — Расписание пар, звонки и консультации УРТК им. А.С. Попова</title>
     <meta
       name="description"
-      content="URTK Flow — расписание пар всех групп из Академикса, актуальный график консультаций преподавателей УРТК им. А.С. Попова, навигатор ДО, виджет для Windows и веб-приложение для iPhone и Android."
+      content="URTK Flow — бесплатное приложение для Windows, Android и веб-версия (PWA) для iPhone от mdsdev: расписание пар всех 78 групп УРТК им. А.С. Попова из Академикса, звонки, график консультаций преподавателей, папки ДО и виджет рабочего стола."
     />
-    <meta name="robots" content="index, follow" />
+    <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1" />
+    <meta name="author" content="mdsdev" />
+    <meta name="theme-color" content="#080a0f" />
     <meta name="yandex-verification" content="9428f58b298d310e" />
     <link rel="canonical" href="https://flow.mdsdev.ru/" />
     <meta property="og:title" content="URTK Flow — Расписание и консультации УРТК им. А.С. Попова" />
     <meta
       property="og:description"
-      content="Расписание любой группы УРТК из Академикса, умный фильтр консультаций преподавателей, веб-версия для iPhone/Android и виджет рабочего стола Windows."
+      content="URTK Flow — бесплатное приложение для Windows, Android и веб-версия (PWA) для iPhone: расписание всех 78 групп УРТК из Академикса, звонки, консультации преподавателей и папки ДО."
     />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="URTK Flow" />
     <meta property="og:locale" content="ru_RU" />
     <meta property="og:url" content="https://flow.mdsdev.ru/" />
-    <meta property="og:image" content="https://flow.mdsdev.ru/assets/icon.png" />
+    <meta property="og:image" content="https://flow.mdsdev.ru/assets/og-urtk-flow.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="URTK Flow — расписание и консультации УРТК им. А.С. Попова" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="URTK Flow — Расписание и консультации УРТК им. А.С. Попова" />
+    <meta
+      name="twitter:description"
+      content="Бесплатное приложение для Windows, Android и iPhone (PWA) от mdsdev: расписание пар всех 78 групп УРТК, звонки, консультации и папки ДО."
+    />
+    <meta name="twitter:image" content="https://flow.mdsdev.ru/assets/og-urtk-flow.png" />
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" type="image/png" href="./assets/icon.png" />
     <link rel="apple-touch-icon" href="/app/icons/icon-180.png" />
@@ -29,26 +41,74 @@
         "@context": "https://schema.org",
         "@graph": [
           {
+            "@type": "Organization",
+            "@id": "https://mdsdev.ru/#organization",
+            "name": "mdsdev",
+            "alternateName": ["mdsdevru", "@r1verspace"],
+            "url": "https://mdsdev.ru/",
+            "logo": "https://mdsdev.ru/assets/mdsdev-logo-512.png",
+            "sameAs": [
+              "https://github.com/mdsdevru",
+              "https://t.me/r1verspace"
+            ]
+          },
+          {
             "@type": "WebSite",
             "@id": "https://flow.mdsdev.ru/#website",
             "url": "https://flow.mdsdev.ru/",
             "name": "URTK Flow",
-            "alternateName": ["УРТК Flow", "Расписание УРТК им. А.С. Попова"],
-            "inLanguage": "ru-RU"
+            "alternateName": ["УРТК Flow", "URTKFlow", "УРТК Флоу", "Расписание УРТК им. А.С. Попова"],
+            "inLanguage": "ru-RU",
+            "publisher": {
+              "@id": "https://mdsdev.ru/#organization"
+            }
+          },
+          {
+            "@type": "WebPage",
+            "@id": "https://flow.mdsdev.ru/#webpage",
+            "url": "https://flow.mdsdev.ru/",
+            "name": "URTK Flow — Расписание пар, звонки и консультации УРТК им. А.С. Попова",
+            "isPartOf": {
+              "@id": "https://flow.mdsdev.ru/#website"
+            },
+            "about": {
+              "@id": "https://flow.mdsdev.ru/#software"
+            },
+            "inLanguage": "ru-RU",
+            "dateModified": "2026-12-24"
           },
           {
             "@type": "SoftwareApplication",
+            "@id": "https://flow.mdsdev.ru/#software",
             "name": "URTK Flow",
+            "alternateName": ["УРТК Flow", "URTKFlow"],
             "url": "https://flow.mdsdev.ru/",
+            "installUrl": "https://flow.mdsdev.ru/app/",
             "downloadUrl": "https://flow.mdsdev.ru/downloads/URTK-Flow-Setup-1.5.0.exe",
+            "image": "https://flow.mdsdev.ru/assets/og-urtk-flow.png",
+            "screenshot": "https://flow.mdsdev.ru/assets/og-urtk-flow.png",
             "applicationCategory": "EducationalApplication",
-            "operatingSystem": "Windows 10, Windows 11, iOS, Android",
+            "applicationSubCategory": "Student Schedule Utility",
+            "operatingSystem": "Windows 10, Windows 11, Android 7.0+, iOS (PWA), Web",
             "softwareVersion": "1.5.0",
-            "description": "Приложение для студентов УРТК им. А.С. Попова: расписание пар Академикс, звонки, консультации преподавателей, папки ДО на Google Диске и виджет рабочего стола.",
+            "isAccessibleForFree": true,
+            "inLanguage": "ru",
+            "description": "URTK Flow — бесплатное приложение и веб-сервис (PWA) от разработчика mdsdev для студентов и преподавателей УРТК им. А.С. Попова (Екатеринбург): расписание пар всех 78 групп из Академикса, таймер звонков, консультации преподавателей, папки ДО на Google Диске и виджет рабочего стола Windows.",
+            "featureList": [
+              "Расписание всех 78 групп УРТК из Академикса",
+              "Таймер и расписание звонков (Пн и Вт–Сб)",
+              "Автоматический парсер и фильтр консультаций преподавателей",
+              "Навигатор папок ДО на Google Диске и Moodle",
+              "Виджет рабочего стола Windows (Liquid Glass, устойчивый к Win+D)",
+              "Нативное приложение Android (.apk) и веб-приложение PWA для iPhone",
+              "Офлайн-кэш SQLite и криптографическая подпись обновлений Ed25519 V2"
+            ],
+            "sameAs": [
+              "https://github.com/mdsdevru/urtk-flow"
+            ],
+            "releaseNotes": "https://github.com/mdsdevru/urtk-flow/releases",
             "author": {
-              "@type": "Organization",
-              "name": "mdsdev",
-              "url": "https://mdsdev.ru/"
+              "@id": "https://mdsdev.ru/#organization"
             },
             "offers": {
               "@type": "Offer",
@@ -57,14 +117,39 @@
             }
           },
           {
+            "@type": "BreadcrumbList",
+            "itemListElement": [
+              {
+                "@type": "ListItem",
+                "position": 1,
+                "name": "mdsdev",
+                "item": "https://mdsdev.ru/"
+              },
+              {
+                "@type": "ListItem",
+                "position": 2,
+                "name": "URTK Flow",
+                "item": "https://flow.mdsdev.ru/"
+              }
+            ]
+          },
+          {
             "@type": "FAQPage",
             "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Что такое URTK Flow?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "URTK Flow — это бесплатное неофициальное приложение и веб-сервис (PWA) от разработчика mdsdev для студентов и преподавателей УРТК им. А.С. Попова в Екатеринбурге. Оно объединяет расписание пар из системы «Академикс», таймер звонков, график консультаций преподавателей и навигатор папок ДО."
+                }
+              },
               {
                 "@type": "Question",
                 "name": "Где посмотреть расписание пар и звонков УРТК им. А.С. Попова?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "В приложении URTK Flow для Windows и в мобильной веб-версии flow.mdsdev.ru/app доступно актуальное расписание всех 78 очных групп УРТК напрямую из системы Академикс вместе с таймером звонков."
+                  "text": "В приложении URTK Flow для Windows и Android, а также в веб-версии flow.mdsdev.ru/app доступно актуальное расписание всех 78 очных групп УРТК напрямую из системы «Академикс» вместе с таймером звонков на понедельник и остальные учебные дни."
                 }
               },
               {
@@ -72,7 +157,23 @@
                 "name": "Как узнать расписание консультаций преподавателей УРТК?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "URTK Flow автоматически разбирает еженедельную таблицу консультаций УРТК им. А.С. Попова, скрывает прошедшие даты и фильтрует преподавателей вашей учебной группы."
+                  "text": "URTK Flow автоматически разбирает еженедельную таблицу консультаций УРТК им. А.С. Попова, скрывает прошедшие даты и фильтрует преподавателей выбранной учебной группы с возможностью закреплять нужных сверху списка."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "На каких устройствах работает URTK Flow (Windows, Android, iPhone)?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "URTK Flow доступен как установщик для Windows 10 и 11 (x64) с виджетом рабочего стола, как нативное Android-приложение (.apk) для Android 7.0+ и как веб-приложение (PWA) для iPhone и любых браузеров на flow.mdsdev.ru/app."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Кто разработал URTK Flow и безопасно ли приложение?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Приложение разработано mdsdev (github.com/mdsdevru/urtk-flow). Исходный код открыт на GitHub, релизы подписываются криптографической подписью Ed25519 V2 с проверкой SHA-256, а приложение работает без аккаунтов, паролей от колледжа и рекламы."
                 }
               }
             ]
@@ -103,6 +204,7 @@
           <a href="#features">Возможности</a>
           <a href="#widget">Виджет</a>
           <a href="#download">Установка</a>
+          <a href="#faq">FAQ</a>
           <a href="/app/">iPhone / Web</a>
           <a href="https://github.com/mdsdevru/urtk-flow" target="_blank" rel="noopener noreferrer">GitHub</a>
         </nav>
@@ -128,17 +230,18 @@
           <div class="hero-copy">
             <div class="eyebrow">
               <span class="status-dot"></span>
-              <span>УРТК им. А.С. Попова · Windows 10 / 11 (x64)</span>
+              <span>УРТК им. А.С. Попова (Екатеринбург) · Windows, Android, iPhone (PWA)</span>
             </div>
 
             <h1 class="hero-title">
-              Учебный поток<br />
+              URTK Flow — учебный поток<br />
               без лишних вкладок.
             </h1>
 
             <p class="hero-lead">
-              Расписание из «Академикса», актуальные консультации ваших преподавателей, прямые папки
-              ДО и нативный виджет рабочего стола — в одном защищённом приложении на Rust.
+              URTK Flow — бесплатное приложение и веб-сервис (PWA) от mdsdev для студентов и
+              преподавателей УРТК им. А.С. Попова: расписание пар из «Академикса», актуальные
+              консультации преподавателей, папки ДО и виджет рабочего стола Windows.
             </p>
 
             <div class="hero-actions">
@@ -723,6 +826,56 @@
               <span class="sep">·</span>
               <span>Чистое удаление через «Параметры Windows»</span>
             </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- FAQ -->
+      <section class="section" id="faq">
+        <div class="container">
+          <div class="section-head">
+            <span class="kicker mono">04 / ВОПРОСЫ И ОТВЕТЫ</span>
+            <h2 class="section-title">Частые вопросы о URTK Flow.</h2>
+            <p class="section-desc">
+              Короткие ответы о расписании, поддерживаемых платформах и безопасности приложения.
+            </p>
+          </div>
+
+          <div class="faq-list">
+            <details class="faq-item" open>
+              <summary class="faq-q">Что такое URTK Flow?</summary>
+              <p class="faq-answer">
+                URTK Flow — это бесплатное неофициальное приложение и веб-сервис (PWA) от разработчика mdsdev для студентов и преподавателей УРТК им. А.С. Попова в Екатеринбурге. Оно объединяет расписание пар из системы «Академикс», таймер звонков, график консультаций преподавателей и навигатор папок ДО.
+              </p>
+            </details>
+
+            <details class="faq-item">
+              <summary class="faq-q">Где посмотреть расписание пар и звонков УРТК им. А.С. Попова?</summary>
+              <p class="faq-answer">
+                В приложении URTK Flow для Windows и Android, а также в веб-версии flow.mdsdev.ru/app доступно актуальное расписание всех 78 очных групп УРТК напрямую из системы «Академикс» вместе с таймером звонков на понедельник и остальные учебные дни.
+              </p>
+            </details>
+
+            <details class="faq-item">
+              <summary class="faq-q">Как узнать расписание консультаций преподавателей УРТК?</summary>
+              <p class="faq-answer">
+                URTK Flow автоматически разбирает еженедельную таблицу консультаций УРТК им. А.С. Попова, скрывает прошедшие даты и фильтрует преподавателей выбранной учебной группы с возможностью закреплять нужных сверху списка.
+              </p>
+            </details>
+
+            <details class="faq-item">
+              <summary class="faq-q">На каких устройствах работает URTK Flow (Windows, Android, iPhone)?</summary>
+              <p class="faq-answer">
+                URTK Flow доступен как установщик для Windows 10 и 11 (x64) с виджетом рабочего стола, как нативное Android-приложение (.apk) для Android 7.0+ и как веб-приложение (PWA) для iPhone и любых браузеров на flow.mdsdev.ru/app.
+              </p>
+            </details>
+
+            <details class="faq-item">
+              <summary class="faq-q">Кто разработал URTK Flow и безопасно ли приложение?</summary>
+              <p class="faq-answer">
+                Приложение разработано mdsdev (github.com/mdsdevru/urtk-flow). Исходный код открыт на GitHub, релизы подписываются криптографической подписью Ed25519 V2 с проверкой SHA-256, а приложение работает без аккаунтов, паролей от колледжа и рекламы.
+              </p>
+            </details>
           </div>
         </div>
       </section>

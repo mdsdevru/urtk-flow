@@ -11,8 +11,81 @@
       name="description"
       content="Веб-версия URTK Flow для iPhone и Android: расписание пар из Академикса, звонки, консультации преподавателей и папки ДО УРТК им. А.С. Попова."
     />
-    <meta name="robots" content="index, follow" />
+    <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large" />
+    <meta name="author" content="mdsdev" />
+    <meta name="yandex-verification" content="9428f58b298d310e" />
     <link rel="canonical" href="https://flow.mdsdev.ru/app/" />
+    <meta property="og:title" content="URTK Flow — Расписание пар и консультации УРТК онлайн" />
+    <meta
+      property="og:description"
+      content="Веб-версия (PWA) URTK Flow для iPhone и Android: расписание пар из Академикса, звонки, консультации преподавателей и папки ДО УРТК им. А.С. Попова."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="URTK Flow" />
+    <meta property="og:locale" content="ru_RU" />
+    <meta property="og:url" content="https://flow.mdsdev.ru/app/" />
+    <meta property="og:image" content="https://flow.mdsdev.ru/assets/og-urtk-flow.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="URTK Flow — Расписание пар и консультации УРТК онлайн" />
+    <meta
+      name="twitter:description"
+      content="Веб-приложение (PWA) для iPhone и Android: расписание всех 78 групп УРТК им. А.С. Попова, звонки и консультации."
+    />
+    <meta name="twitter:image" content="https://flow.mdsdev.ru/assets/og-urtk-flow.png" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebApplication",
+            "@id": "https://flow.mdsdev.ru/app/#webapp",
+            "name": "URTK Flow Web (PWA)",
+            "url": "https://flow.mdsdev.ru/app/",
+            "applicationCategory": "EducationalApplication",
+            "operatingSystem": "iOS, Android, Web",
+            "browserRequirements": "Requires JavaScript",
+            "isAccessibleForFree": true,
+            "inLanguage": "ru",
+            "description": "Веб-версия (PWA) URTK Flow от mdsdev для студентов и преподавателей УРТК им. А.С. Попова: расписание пар из Академикса, звонки, консультации преподавателей и папки ДО.",
+            "author": {
+              "@type": "Organization",
+              "name": "mdsdev",
+              "url": "https://mdsdev.ru/"
+            },
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "RUB"
+            }
+          },
+          {
+            "@type": "BreadcrumbList",
+            "itemListElement": [
+              {
+                "@type": "ListItem",
+                "position": 1,
+                "name": "mdsdev",
+                "item": "https://mdsdev.ru/"
+              },
+              {
+                "@type": "ListItem",
+                "position": 2,
+                "name": "URTK Flow",
+                "item": "https://flow.mdsdev.ru/"
+              },
+              {
+                "@type": "ListItem",
+                "position": 3,
+                "name": "Веб-приложение",
+                "item": "https://flow.mdsdev.ru/app/"
+              }
+            ]
+          }
+        ]
+      }
+    </script>
     <meta name="theme-color" content="#080a0f" id="meta-theme-color" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
@@ -54,6 +127,14 @@
 
       <!-- Scrollable Viewport -->
       <main class="ios-main" id="ios-main">
+        <noscript>
+          <div class="glass-card" style="padding: 16px; margin-bottom: 12px;">
+            <strong>URTK Flow — расписание УРТК им. А.С. Попова онлайн.</strong>
+            Для работы интерактивного расписания пар, звонков и консультаций преподавателей включите JavaScript.
+            Версии для Windows и Android доступны на <a href="https://flow.mdsdev.ru/">flow.mdsdev.ru</a>.
+            Разработчик — <a href="https://mdsdev.ru/">mdsdev</a>.
+          </div>
+        </noscript>
         <!-- Smart iOS Safari "Add to Home Screen" banner (auto-hidden when installed) -->
         <div class="install-banner hidden" id="ios-install-banner">
           <div class="ib-row">
@@ -120,7 +201,7 @@
         <section class="tab-view" data-view="consultations">
           <div class="section-top">
             <div>
-              <h1 class="page-title">Консультации</h1>
+              <h2 class="page-title">Консультации</h2>
               <div class="page-sub tabular" id="consult-week">Актуальная неделя</div>
             </div>
           </div>
@@ -152,7 +233,7 @@
         <section class="tab-view" data-view="materials">
           <div class="section-top">
             <div>
-              <h1 class="page-title">Материалы ДО</h1>
+              <h2 class="page-title">Материалы ДО</h2>
               <div class="page-sub">Ресурсы УРТК им. А.С. Попова</div>
             </div>
           </div>
@@ -243,7 +324,7 @@
         <section class="tab-view" data-view="settings">
           <div class="section-top">
             <div>
-              <h1 class="page-title">Настройки</h1>
+              <h2 class="page-title">Настройки</h2>
               <div class="page-sub">Выбор учебной группы и оформление</div>
             </div>
           </div>

@@ -1,4 +1,4 @@
-const CACHE_NAME = "urtk-flow-pwa-v14";
+const CACHE_NAME = "urtk-flow-pwa-v15";
 const SHELL_ASSETS = [
   "/app/",
   "/app/index.html",
