@@ -1,10 +1,10 @@
 {
-    "version":  "1.5.0",
-    "publishedAt":  "2026-12-18T02:38:44Z",
-    "notes":  "Крупное обновление v1.5.0: расписание на 2 недели вперёд, прогресс пары и перерывы внутри пары, отображение окон между парами, кнопка «Сегодня», поиск и фильтры ДО, анонимная телеметрия (отключаемая в Настройках) и обновлённый интерфейс.",
-    "downloadUrl":  "https://flow.mdsdev.ru/downloads/URTK-Flow-1.5.0.apk",
-    "sha256":  "d6a5a43f101ce55eadf606b21154427089af96525790bd4bd0abe7c9e5e2192e",
-    "sizeBytes":  18600801,
-    "signature":  "4b767393b4f7e5c5dcdbb78135e381bdfd9a2912d919a14becdca420bceb8f61e5cf5403b312d343427b7e6dbede405e4cb4b1013827ec41de51f2451695740d",
-    "signatureV2":  "8cc3c5136ecf43b8cf87005a1d1cbb9c3dc3789e81e0a8df09cfe802ba52f26b1381c083e9aa8758afc87b2d25b6cd154da03f7dc94a8f2ebb0264359cd6f404"
+    "version":  "1.5.1",
+    "publishedAt":  "2026-12-24T08:53:54Z",
+    "notes":  "мелкие изменения",
+    "downloadUrl":  "https://flow.mdsdev.ru/downloads/URTK-Flow-1.5.1.apk",
+    "sha256":  "0b7891e494d172020141a9bd10427641707d34979cfc1fc401f8c892927e8cb4",
+    "sizeBytes":  18800729,
+    "signature":  "f89f6b18e17d698404e8c2df205861ec211b41d2027a97ad70b5a75843f17cd6fa2c6991e27cbe94c2ce4c04c0c39375ab183e37c0eee544a7b27d2359b5e30c",
+    "signatureV2":  "ef520a36a9bafb0d493b8da1abd466a666a64723a0cfeded96abd95df52106634f8ecf8ac7ef10456b814f08c935bd39726f27f239111df173bbde294ea4fb08"
 }

@@ -31,8 +31,13 @@ import appIcon from "./assets/app-icon.png";
 import { Titlebar } from "./components/Titlebar";
 import { WidgetView } from "./components/WidgetView";
 import {
+  MaintenanceMiniBanner,
+  MaintenanceOverlay,
+} from "./components/MaintenanceOverlay";
+import {
   AppSettings,
   GroupInfo,
+  ServiceStatus,
   SyncPayload,
   TeacherConsultations,
   UpdateCheckResult,
@@ -210,6 +215,10 @@ function MainApp() {
   const [updateError, setUpdateError] = useState<string | null>(null);
   const [updateProgress, setUpdateProgress] = useState<UpdateProgress | null>(null);
   const [installingUpdate, setInstallingUpdate] = useState(false);
+  const [serviceStatus, setServiceStatus] = useState<ServiceStatus | null>(null);
+  const [checkingStatus, setCheckingStatus] = useState(false);
+  const [maintDismissedKey, setMaintDismissedKey] = useState<string>("");
+  const maintWasActiveRef = useRef(false);
   const [platform, setPlatform] = useState<"desktop" | "android" | "ios">("desktop");
   const [isCompact, setIsCompact] = useState(() =>
     typeof window !== "undefined" ? window.innerWidth < 768 : false
@@ -333,12 +342,20 @@ function MainApp() {
       if (!cancelled) {
         await syncAll();
       }
+      if (!cancelled) {
+        await refreshServiceStatus(false);
+      }
     })();
+
+    const statusTimer = setInterval(() => {
+      if (!cancelled) refreshServiceStatus(false);
+    }, 30_000);
 
     return () => {
       cancelled = true;
       window.removeEventListener("resize", onResize);
       clearInterval(clockTimer);
+      clearInterval(statusTimer);
       if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
       if (opacityTimerRef.current !== null) window.clearTimeout(opacityTimerRef.current);
       if (unlistenAvail) unlistenAvail();
@@ -347,6 +364,28 @@ function MainApp() {
       if (unlistenState) unlistenState();
     };
   }, []);
+
+  const refreshServiceStatus = async (manual = false) => {
+    if (manual) setCheckingStatus(true);
+    try {
+      const st = await invoke<ServiceStatus>("get_service_status");
+      setServiceStatus(st);
+      const isNowActive = !!(st.maintenance && st.targets?.flowApps !== false);
+      if (isNowActive) {
+        maintWasActiveRef.current = true;
+      } else if (maintWasActiveRef.current) {
+        maintWasActiveRef.current = false;
+        setMaintDismissedKey("");
+        syncAll().catch(() => {});
+      } else if (manual) {
+        showToast("Сервер снова в строю!");
+      }
+    } catch {
+      // Ignore offline/IPC errors silently
+    } finally {
+      if (manual) setCheckingStatus(false);
+    }
+  };
 
   const checkForUpdates = async () => {
     setCheckingUpdate(true);
@@ -929,6 +968,34 @@ function MainApp() {
             isMobileUi ? "lg-mobile-scroll" : "pr-1.5"
           }`}
         >
+          {(() => {
+            const maintActive = !!(
+              serviceStatus?.maintenance && serviceStatus.targets?.flowApps !== false
+            );
+            if (!maintActive || !serviceStatus) return null;
+            const mKey = `${serviceStatus.updatedAt}:${serviceStatus.scene}:${serviceStatus.title}`;
+            const showMini = serviceStatus.allowCache && maintDismissedKey === mKey;
+            if (showMini) {
+              return (
+                <MaintenanceMiniBanner
+                  status={serviceStatus}
+                  onExpand={() => setMaintDismissedKey("")}
+                  onOpenAkademiks={() => safeOpenExternal("https://akademiks.urtt.ru")}
+                />
+              );
+            }
+            return (
+              <MaintenanceOverlay
+                status={serviceStatus}
+                checking={checkingStatus}
+                isDesktop={!isMobileRuntime}
+                onRetry={() => refreshServiceStatus(true)}
+                onOpenCache={() => setMaintDismissedKey(mKey)}
+                onOpenAkademiks={() => safeOpenExternal("https://akademiks.urtt.ru")}
+              />
+            );
+          })()}
+
           {error && (
             <div
               className="lg-card p-3.5 text-xs flex items-center justify-between gap-3"

@@ -4,6 +4,9 @@ Disallow: /app/api.php
 Disallow: /app/push.php
 Disallow: /app/push_cron.php
 Disallow: /app/telemetry.php
+Disallow: /app/status.php
+Disallow: /app/maintenance_sync.php
+Disallow: /maintenance.php
 Disallow: /updates/
 
 Host: https://flow.mdsdev.ru

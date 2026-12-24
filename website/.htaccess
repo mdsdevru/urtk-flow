@@ -1,4 +1,9 @@
 Options -Indexes
+ErrorDocument 404 /404.html
+ErrorDocument 500 /maintenance.php
+ErrorDocument 502 /maintenance.php
+ErrorDocument 503 /maintenance.php
+ErrorDocument 504 /maintenance.php
 
 <IfModule mod_rewrite.c>
     RewriteEngine On
@@ -30,6 +35,12 @@ Options -Indexes
     # Block access to hidden files/directories (except .well-known for Let's Encrypt)
     RewriteCond %{REQUEST_URI} !^/\.well-known/
     RewriteRule (^|/)\.(?!well-known/) - [F,L]
+
+    # Maintenance mode (strictly never block update.flow.mdsdev.ru, .well-known, PWA /app/, downloads, updates, assets)
+    RewriteCond %{HTTP_HOST} !^update\.flow\.mdsdev\.ru$ [NC]
+    RewriteCond %{DOCUMENT_ROOT}/.maintenance_on -f
+    RewriteCond %{REQUEST_URI} !^/(\.well-known/|app/|updates/|downloads/|assets/spark/|maintenance\.php$|404\.html$|favicon\.ico$|robots\.txt$) [NC]
+    RewriteRule ^ /maintenance.php [L]
 </IfModule>
 
 # Block direct downloads of deployment archives, keys, backups, logs, and cache files

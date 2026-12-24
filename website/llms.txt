@@ -14,8 +14,8 @@ URTK Flow объединяет актуальное расписание пар 
 
 - Сайт продукта и загрузки: https://flow.mdsdev.ru/
 - Веб-версия (PWA для iPhone и браузеров): https://flow.mdsdev.ru/app/
-- Установщик Windows (`v1.5.0`): https://flow.mdsdev.ru/downloads/URTK-Flow-Setup-1.5.0.exe
-- APK для Android (`v1.5.0`): https://flow.mdsdev.ru/downloads/URTK-Flow-1.5.0.apk
+- Установщик Windows (`v1.5.1`): https://flow.mdsdev.ru/downloads/URTK-Flow-Setup-1.5.1.exe
+- APK для Android (`v1.5.1`): https://flow.mdsdev.ru/downloads/URTK-Flow-1.5.1.apk
 - Исходный код и релизы (GitHub): https://github.com/mdsdevru/urtk-flow
 - Разработчик (`mdsdev`): https://mdsdev.ru/
 - Telegram: https://t.me/r1verspace

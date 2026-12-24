@@ -125,6 +125,14 @@ function count_push_subscribers(): int
 }
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+    if ($action === 'overview' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+        $jsonProbe = file_get_contents('php://input', false, null, 0, 8192);
+        $decodedProbe = is_string($jsonProbe) ? json_decode($jsonProbe, true) : null;
+        if (is_array($decodedProbe) && !empty($decodedProbe['action'])) {
+            $action = (string)$decodedProbe['action'];
+        }
+    }
+
     if ($action === 'delete_device') {
         $raw = file_get_contents('php://input', false, null, 0, 2048);
         $body = is_string($raw) ? json_decode($raw, true) : null;
@@ -156,8 +164,99 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         exit;
     }
 
+    if ($action === 'set_maintenance') {
+        $raw = file_get_contents('php://input', false, null, 0, 8192);
+        $body = is_string($raw) ? json_decode($raw, true) : null;
+        $headerCsrf = (string)($_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
+        $bodyCsrf = is_array($body) ? (string)($body['csrfToken'] ?? '') : '';
+        $csrf = $headerCsrf !== '' ? $headerCsrf : $bodyCsrf;
+
+        if (!metrics_verify_csrf($csrf)) {
+            http_response_code(403);
+            echo json_encode(['ok' => false, 'error' => 'Invalid CSRF token'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+        if (!is_array($body)) {
+            http_response_code(400);
+            echo json_encode(['ok' => false, 'error' => 'Invalid JSON'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        $presets = metrics_maintenance_presets();
+        $enabled = !empty($body['maintenance']) ? 1 : 0;
+        $scene = strtolower(trim((string)($body['scene'] ?? 'repair')));
+        if (!isset($presets[$scene])) {
+            $scene = 'repair';
+        }
+        $title = metrics_clean_text((string)($body['title'] ?? ''), 90);
+        if ($title === '') {
+            $title = $presets[$scene]['title'];
+        }
+        $message = metrics_clean_text((string)($body['message'] ?? ''), 320);
+        if ($message === '') {
+            $message = $presets[$scene]['message'];
+        }
+        $eta = metrics_clean_text((string)($body['eta'] ?? ''), 60);
+        $allowCache = !empty($body['allowCache']) ? 1 : 0;
+
+        $tRaw = is_array($body['targets'] ?? null) ? $body['targets'] : [];
+        $targets = [
+            'flowApps' => array_key_exists('flowApps', $tRaw) ? !empty($tRaw['flowApps']) : true,
+            'flowSite' => array_key_exists('flowSite', $tRaw) ? !empty($tRaw['flowSite']) : true,
+            'mdsdevSite' => array_key_exists('mdsdevSite', $tRaw) ? !empty($tRaw['mdsdevSite']) : true,
+            'demoSite' => array_key_exists('demoSite', $tRaw) ? !empty($tRaw['demoSite']) : true,
+        ];
+        $updatedBy = metrics_clean_text((string)($_SESSION['auth_user'] ?? 'admin'), 40);
+
+        $stmt = $pdo->prepare(
+            'INSERT INTO maintenance_state (id, enabled, scene, title, message, eta, allow_cache, targets_json, updated_at, updated_by)
+             VALUES (1, :en, :sc, :ti, :ms, :et, :ac, :tg, :ua, :ub)
+             ON CONFLICT(id) DO UPDATE SET
+               enabled = excluded.enabled,
+               scene = excluded.scene,
+               title = excluded.title,
+               message = excluded.message,
+               eta = excluded.eta,
+               allow_cache = excluded.allow_cache,
+               targets_json = excluded.targets_json,
+               updated_at = excluded.updated_at,
+               updated_by = excluded.updated_by'
+        );
+        $stmt->execute([
+            ':en' => $enabled,
+            ':sc' => $scene,
+            ':ti' => $title,
+            ':ms' => $message,
+            ':et' => $eta,
+            ':ac' => $allowCache,
+            ':tg' => json_encode($targets, JSON_UNESCAPED_UNICODE),
+            ':ua' => $nowTs,
+            ':ub' => $updatedBy,
+        ]);
+
+        $state = metrics_get_maintenance($pdo);
+        $sync = metrics_publish_maintenance($state, $cfg);
+
+        echo json_encode([
+            'ok' => true,
+            'state' => $state,
+            'presets' => $presets,
+            'sync' => $sync,
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
     http_response_code(400);
     echo json_encode(['ok' => false, 'error' => 'Unknown action'], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+if ($action === 'maintenance') {
+    echo json_encode([
+        'ok' => true,
+        'state' => metrics_get_maintenance($pdo),
+        'presets' => metrics_maintenance_presets(),
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     exit;
 }
 
@@ -392,6 +491,7 @@ if ($action === 'overview') {
         'topGroups' => $topGroups,
         'recentEvents' => $recentEvents,
         'infra' => $infra,
+        'maintenance' => metrics_get_maintenance($pdo),
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     exit;
 }

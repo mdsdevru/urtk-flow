@@ -44,6 +44,11 @@ $csrfToken = metrics_csrf_token();
             <button type="button" class="pill-btn" data-days="90">90д</button>
           </div>
 
+          <button type="button" class="pill-maint" id="hdr-maint-pill" data-on="0">
+            <span class="maint-dot" aria-hidden="true"></span>
+            <span id="hdr-maint-label">Онлайн</span>
+          </button>
+
           <button type="button" class="btn-secondary" id="btn-auto-refresh" data-on="1">
             Авто: 15с
           </button>
@@ -124,6 +129,116 @@ $csrfToken = metrics_csrf_token();
           <div class="plat-count tabular" id="plat-pwa-total">0</div>
           <div class="plat-meta tabular" id="plat-pwa-meta">DAU: 0 · WAU: 0 · Пингов: 0</div>
         </button>
+      </section>
+
+      <!-- Spark Maintenance Mode Control Panel -->
+      <section class="card panel maint-panel" id="maintenance-panel" aria-label="Управление экраном технических работ">
+        <div class="panel-head panel-head-wrap">
+          <div class="maint-head-left">
+            <img src="/assets/spark/spark-base.webp" alt="Спарк" class="maint-head-avatar" />
+            <div>
+              <h2 class="panel-title">Спарк · Экран технических работ</h2>
+              <p class="panel-sub" id="maint-status-sub">Все площадки работают в обычном режиме</p>
+            </div>
+          </div>
+
+          <div class="maint-head-actions">
+            <button type="button" class="btn-maint-toggle" id="btn-maint-toggle" data-on="0">
+              Включить техработы
+            </button>
+            <button type="button" class="btn-secondary" id="btn-maint-save">
+              Сохранить настройки
+            </button>
+          </div>
+        </div>
+
+        <div class="maint-grid">
+          <div class="maint-controls">
+            <div class="maint-field">
+              <div class="maint-label-row">
+                <span class="maint-label">Сцена Спарка</span>
+              </div>
+              <div class="maint-scenes" id="maint-scenes">
+                <button type="button" class="scene-card active" data-mscene="repair">
+                  <img src="/assets/spark/spark-repair.webp" alt="" />
+                  <span>Ремонт</span>
+                </button>
+                <button type="button" class="scene-card" data-mscene="overload">
+                  <img src="/assets/spark/spark-overload.webp" alt="" />
+                  <span>Перегрузка</span>
+                </button>
+                <button type="button" class="scene-card" data-mscene="update">
+                  <img src="/assets/spark/spark-update.webp" alt="" />
+                  <span>Обновление</span>
+                </button>
+                <button type="button" class="scene-card" data-mscene="emergency">
+                  <img src="/assets/spark/spark-emergency.webp" alt="" />
+                  <span>Авария</span>
+                </button>
+                <button type="button" class="scene-card" data-mscene="migration">
+                  <img src="/assets/spark/spark-migration.webp" alt="" />
+                  <span>Переезд</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="maint-field">
+              <div class="maint-label-row">
+                <span class="maint-label">Где показывать экран техработ</span>
+                <button type="button" class="link-mini" id="btn-maint-all-targets">Выбрать все</button>
+              </div>
+              <div class="maint-targets">
+                <label class="maint-chk"><input type="checkbox" id="m-tgt-flow-apps" checked /> <span>URTK Flow (ПК / Android / PWA)</span></label>
+                <label class="maint-chk"><input type="checkbox" id="m-tgt-flow-site" checked /> <span>flow.mdsdev.ru (503)</span></label>
+                <label class="maint-chk"><input type="checkbox" id="m-tgt-mdsdev-site" checked /> <span>mdsdev.ru (503)</span></label>
+                <label class="maint-chk"><input type="checkbox" id="m-tgt-demo-site" checked /> <span>demo.mdsdev.ru (503)</span></label>
+              </div>
+            </div>
+
+            <div class="maint-inputs-grid">
+              <label class="maint-field">
+                <span class="maint-label">Заголовок</span>
+                <input type="text" id="m-title" class="ctrl-input" maxlength="90" value="Технические работы" />
+              </label>
+              <label class="maint-field">
+                <span class="maint-label">ETA (необязательно)</span>
+                <input type="text" id="m-eta" class="ctrl-input" maxlength="60" placeholder="Например: ~15 минут или до 14:30" />
+              </label>
+            </div>
+
+            <label class="maint-field">
+              <span class="maint-label">Сообщение для пользователей</span>
+              <textarea id="m-message" class="ctrl-input maint-textarea" rows="2" maxlength="320">Спарк подкручивает гайки на сервере — скоро вернёмся в строй.</textarea>
+            </label>
+
+            <label class="maint-chk maint-chk-wide">
+              <input type="checkbox" id="m-allow-cache" checked />
+              <span>Разрешить просмотр сохранённого расписания (кэш) в URTK Flow + кнопка «Открыть Академикс»</span>
+            </label>
+
+            <div class="maint-sync-row" id="maint-sync-row">
+              <span class="sync-pill" id="sync-mdsdev">mdsdev.ru: —</span>
+              <span class="sync-pill" id="sync-flow">flow.mdsdev.ru: —</span>
+              <span class="sync-pill" id="sync-demo">demo.mdsdev.ru: —</span>
+            </div>
+          </div>
+
+          <div class="maint-preview-wrap">
+            <div class="maint-label">Живой предпросмотр</div>
+            <div class="maint-preview-card" id="maint-preview">
+              <div class="mp-badge" id="mp-badge">ТЕХНИЧЕСКИЕ РАБОТЫ</div>
+              <img id="mp-img" src="/assets/spark/spark-repair.webp" alt="Предпросмотр Спарка" class="mp-img" />
+              <div class="mp-title" id="mp-title">Технические работы</div>
+              <div class="mp-msg" id="mp-msg">Спарк подкручивает гайки на сервере — скоро вернёмся в строй.</div>
+              <div class="mp-eta hidden" id="mp-eta"></div>
+              <div class="mp-btns">
+                <span class="mp-btn mp-btn-primary">Проверить снова</span>
+                <span class="mp-btn" id="mp-btn-cache">Кэш расписания</span>
+                <span class="mp-btn">Академикс</span>
+              </div>
+            </div>
+          </div>
+        </div>
       </section>
 
       <!-- Daily Trend Chart -->

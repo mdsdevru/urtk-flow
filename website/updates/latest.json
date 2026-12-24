@@ -1,10 +1,10 @@
 {
-    "version":  "1.5.0",
-    "publishedAt":  "2026-12-18T02:38:44Z",
-    "notes":  "Крупное обновление v1.5.0: расписание на 2 недели вперёд, блок «Сейчас и далее» с прогрессом пары и перерывами в виджете, отображение окон между парами, поиск и фильтры ДО, тихая фоновая предзагрузка обновлений, анонимная телеметрия (отключаемая в Настройках) и обновлённый контрастный интерфейс.",
-    "downloadUrl":  "https://flow.mdsdev.ru/downloads/URTK-Flow-Setup-1.5.0.exe",
-    "sha256":  "f808b23f669e52c912f824102a756ab5441270cc5deadc3e84e67e1bc8d8fc63",
-    "sizeBytes":  3785965,
-    "signature":  "4d4b7034a77336a62cc22f9c4dc34adfc0518a394276294a04ec641c0aa73f39ff236280ea0f781e1867c80aa2e84ad0232ab0a84751436a83cd4435a941f00f",
-    "signatureV2":  "53b028ba61303a9ee62fb356a489c156f0c9522504c6d1be3eefbd7ef0b360642351207da237ee2ead8f065db43fef57fd19c323c0e489932cc68cb7324f9b02"
+    "version":  "1.5.1",
+    "publishedAt":  "2026-12-24",
+    "notes":  "мелкие изменения",
+    "downloadUrl":  "https://flow.mdsdev.ru/downloads/URTK-Flow-Setup-1.5.1.exe",
+    "sha256":  "d4958fdb7b5addd2218a322abe120a3e309d39b6650c9805d474c14d3eb7f493",
+    "sizeBytes":  3882201,
+    "signature":  "21fb317139aef21f0bdf8c5a5f03598b5795e474b0597e7575f0ee2b7f102dfd77219a672910797dc895e1327ab5887844e7943b0f78e65e0015bdd68fe62a06",
+    "signatureV2":  "e7f76ea3dd109ec01543198adf210c23ccd4df729b4613a9138b409dceeb8a8e373aa794960d9b084990655beb35c2731da64f5b5e76b89a1c4235fda47be401"
 }

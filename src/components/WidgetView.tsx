@@ -11,7 +11,8 @@ import {
   Pin,
   RefreshCw,
 } from "lucide-react";
-import { AppSettings, SyncPayload } from "../types";
+import { AppSettings, ServiceStatus, SyncPayload } from "../types";
+import { sparkArtForScene } from "./MaintenanceOverlay";
 import {
   computeBellStatus,
   formatDateRu,
@@ -32,6 +33,7 @@ export function WidgetView({
   isPreview = false,
 }: WidgetViewProps) {
   const [liveData, setLiveData] = useState<SyncPayload | null>(null);
+  const [maintStatus, setMaintStatus] = useState<ServiceStatus | null>(null);
   const [now, setNow] = useState(() => getEkbNow());
   const [weekDayIdx, setWeekDayIdx] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
@@ -105,6 +107,15 @@ export function WidgetView({
 
     let cancelled = false;
     load();
+    const checkMaint = async () => {
+      try {
+        const st = await invoke<ServiceStatus>("get_service_status");
+        if (!cancelled) setMaintStatus(st);
+      } catch {
+        // ignore offline
+      }
+    };
+    checkMaint();
     let unlisten: (() => void) | undefined;
     listen<SyncPayload>("urtk-state-updated", (event) => {
       if (!cancelled) setLiveData(event.payload);
@@ -117,10 +128,12 @@ export function WidgetView({
     });
 
     const r = setInterval(load, 60_000);
+    const m = setInterval(checkMaint, 45_000);
     return () => {
       cancelled = true;
       clearInterval(t);
       clearInterval(r);
+      clearInterval(m);
       if (noticeTimerRef.current !== null) {
         window.clearTimeout(noticeTimerRef.current);
       }
@@ -251,6 +264,41 @@ export function WidgetView({
           )}
         </div>
       </div>
+
+      {maintStatus?.maintenance && maintStatus.targets?.flowApps !== false && !isPreview && (
+        <div
+          className="rounded-xl px-2.5 py-2 flex items-center gap-2 shrink-0"
+          style={{
+            background: "rgba(255, 159, 10, 0.14)",
+            border: "1px solid rgba(255, 159, 10, 0.36)",
+          }}
+        >
+          <img
+            src={sparkArtForScene(maintStatus.scene)}
+            alt="Спарк"
+            className="w-8 h-8 rounded-lg object-cover shrink-0"
+            style={{ background: "#07080b" }}
+          />
+          <div className="min-w-0 flex-1">
+            <div className="text-[11px] font-semibold truncate" style={{ color: "#f3f5f8" }}>
+              {maintStatus.title || "Технические работы"}
+            </div>
+            <div className="text-[10px] truncate" style={{ color: "#ffbe55" }}>
+              {maintStatus.eta ? `ETA: ${maintStatus.eta}` : "Показан кэш"}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              invoke("open_external_url", { url: "https://akademiks.urtt.ru" }).catch(() => {})
+            }
+            className="px-2 py-1 rounded-full text-[10px] font-semibold cursor-pointer shrink-0"
+            style={{ background: "#0a84ff", color: "#ffffff" }}
+          >
+            Академикс
+          </button>
+        </div>
+      )}
 
       {refreshNotice && !isPreview && (
         <div

@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="theme-color" content="#07080b" />
+    <title>404 — Страница не найдена · URTK Flow</title>
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <style>
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      html, body {
+        min-height: 100%;
+        background: #07080b;
+        color: #f3f5f8;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", system-ui, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      body {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 28px 18px;
+        background:
+          radial-gradient(640px 380px at 50% 0%, rgba(10, 132, 255, 0.12), transparent 70%),
+          #07080b;
+      }
+      .card {
+        width: 100%;
+        max-width: 520px;
+        border-radius: 26px;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        background: rgba(14, 16, 22, 0.88);
+        padding: 36px 28px 30px;
+        text-align: center;
+        box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
+      }
+      .badge {
+        display: inline-block;
+        padding: 4px 12px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        color: #72b8ff;
+        background: rgba(10, 132, 255, 0.14);
+        border: 1px solid rgba(10, 132, 255, 0.3);
+        margin-bottom: 14px;
+      }
+      .art {
+        width: 220px;
+        height: 220px;
+        object-fit: contain;
+        margin: 0 auto 14px;
+        display: block;
+        border-radius: 20px;
+      }
+      h1 {
+        font-size: clamp(22px, 4vw, 28px);
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        margin-bottom: 10px;
+      }
+      p {
+        font-size: 15px;
+        line-height: 1.55;
+        color: #98a0b0;
+        max-width: 40ch;
+        margin: 0 auto 24px;
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 10px;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 11px 18px;
+        border-radius: 999px;
+        font-size: 14px;
+        font-weight: 600;
+        text-decoration: none;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        background: rgba(255, 255, 255, 0.06);
+        color: #f3f5f8;
+      }
+      .btn-primary {
+        background: #0a84ff;
+        border-color: #0a84ff;
+        color: #ffffff;
+      }
+      .btn:hover { filter: brightness(1.08); }
+      .foot {
+        margin-top: 22px;
+        font-size: 12px;
+        color: #636b7b;
+      }
+      .foot a { color: #98a0b0; text-decoration: none; }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="badge">ОШИБКА 404</div>
+      <img src="/assets/spark/spark-404.webp" alt="Спарк ищет страницу" class="art" width="220" height="220" />
+      <h1>Спарк не нашёл эту страницу</h1>
+      <p>Похоже, кабель ведёт в пустоту или страница переехала на другой адрес.</p>
+      <div class="actions">
+        <a href="/" class="btn btn-primary">На главную</a>
+        <a href="/app/" class="btn">Веб-версия (PWA)</a>
+        <a href="https://akademiks.urtt.ru" target="_blank" rel="noopener noreferrer" class="btn">Академикс</a>
+      </div>
+      <div class="foot">URTK Flow · <a href="https://mdsdev.ru/">mdsdev</a></div>
+    </main>
+  </body>
+</html>

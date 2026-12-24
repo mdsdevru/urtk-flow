@@ -2,6 +2,7 @@ mod autostart;
 mod db;
 mod models;
 mod parsers;
+mod status;
 mod telemetry;
 mod updater;
 mod widgets;
@@ -573,6 +574,11 @@ fn get_app_version() -> String {
 }
 
 #[tauri::command]
+async fn get_service_status() -> models::ServiceStatus {
+    status::fetch_service_status().await
+}
+
+#[tauri::command]
 fn get_platform() -> &'static str {
     if cfg!(target_os = "android") {
         "android"
@@ -1106,6 +1112,7 @@ pub fn run() {
             open_external_url,
             open_main_window,
             get_app_version,
+            get_service_status,
             get_platform,
             get_autostart_status,
             set_autostart,
@@ -1269,5 +1276,37 @@ mod security_tests {
         assert!(parsed.telemetry_enabled);
         let clean = sanitize_settings(parsed);
         assert_eq!(clean.widget.opacity, 0.55);
+    }
+
+    #[test]
+    fn service_status_sanitizes_scene_and_rejects_oversized_payload() {
+        let ok_json = r#"{
+            "maintenance": true,
+            "scene": "EMERGENCY",
+            "title": "Аварийный ремонт",
+            "message": "Скоро починим",
+            "eta": "~10 минут",
+            "allowCache": true,
+            "targets": { "flowApps": true, "flowSite": false },
+            "updatedAt": 1700000000
+        }"#;
+        let parsed = status::parse_service_status_json(ok_json).expect("valid status JSON");
+        assert!(parsed.maintenance);
+        assert_eq!(parsed.scene, "emergency");
+        assert!(parsed.targets.flow_apps);
+        assert!(!parsed.targets.flow_site);
+        assert!(!parsed.is_outage);
+
+        let evil_json = r#"{"maintenance":true,"scene":"../../etc/passwd","title":"","message":"hi"}"#;
+        let sanitized = status::parse_service_status_json(evil_json).expect("sanitized");
+        assert_eq!(sanitized.scene, "repair");
+        assert_eq!(sanitized.title, "Технические работы");
+
+        let huge = "a".repeat(20_000);
+        assert!(status::parse_service_status_json(&huge).is_none());
+
+        let outage = status::synthetic_outage_status();
+        assert!(outage.maintenance && outage.is_outage && outage.allow_cache);
+        assert_eq!(outage.scene, "emergency");
     }
 }

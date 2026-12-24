@@ -269,6 +269,81 @@ pub struct UpdateProgress {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ServiceStatusTargets {
+    #[serde(default = "default_true")]
+    pub flow_apps: bool,
+    #[serde(default = "default_true")]
+    pub flow_site: bool,
+    #[serde(default = "default_true")]
+    pub mdsdev_site: bool,
+    #[serde(default = "default_true")]
+    pub demo_site: bool,
+}
+
+impl Default for ServiceStatusTargets {
+    fn default() -> Self {
+        Self {
+            flow_apps: true,
+            flow_site: true,
+            mdsdev_site: true,
+            demo_site: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServiceStatus {
+    #[serde(default)]
+    pub maintenance: bool,
+    #[serde(default = "default_maint_scene")]
+    pub scene: String,
+    #[serde(default = "default_maint_title")]
+    pub title: String,
+    #[serde(default = "default_maint_message")]
+    pub message: String,
+    #[serde(default)]
+    pub eta: String,
+    #[serde(default = "default_true")]
+    pub allow_cache: bool,
+    #[serde(default)]
+    pub targets: ServiceStatusTargets,
+    #[serde(default)]
+    pub updated_at: u64,
+    #[serde(default)]
+    pub is_outage: bool,
+}
+
+fn default_maint_scene() -> String {
+    "repair".to_string()
+}
+
+fn default_maint_title() -> String {
+    "Технические работы".to_string()
+}
+
+fn default_maint_message() -> String {
+    "Спарк подкручивает гайки на сервере — скоро вернёмся в строй.".to_string()
+}
+
+impl Default for ServiceStatus {
+    fn default() -> Self {
+        Self {
+            maintenance: false,
+            scene: default_maint_scene(),
+            title: default_maint_title(),
+            message: default_maint_message(),
+            eta: String::new(),
+            allow_cache: true,
+            targets: ServiceStatusTargets::default(),
+            updated_at: 0,
+            is_outage: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SyncPayload {
     pub last_synced_at: String,
     pub consultation_week_range: String,

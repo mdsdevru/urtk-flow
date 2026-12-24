@@ -119,6 +119,25 @@ export interface UpdateProgress {
   percent: number;
 }
 
+export interface ServiceStatusTargets {
+  flowApps: boolean;
+  flowSite: boolean;
+  mdsdevSite: boolean;
+  demoSite: boolean;
+}
+
+export interface ServiceStatus {
+  maintenance: boolean;
+  scene: "repair" | "overload" | "update" | "emergency" | "migration" | string;
+  title: string;
+  message: string;
+  eta: string;
+  allowCache: boolean;
+  targets: ServiceStatusTargets;
+  updatedAt: number;
+  isOutage?: boolean;
+}
+
 export interface SyncPayload {
   lastSyncedAt: string;
   consultationWeekRange: string;

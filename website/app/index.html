@@ -94,7 +94,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="/app/icons/icon-180.png" />
     <link rel="icon" type="image/png" href="/app/icons/icon-192.png" />
     <link rel="manifest" href="/app/manifest.webmanifest" />
-    <link rel="stylesheet" href="/app/app.css?v=14" />
+    <link rel="stylesheet" href="/app/app.css?v=16" />
   </head>
   <body class="theme-dark">
     <div class="ios-shell">
@@ -127,6 +127,17 @@
 
       <!-- Scrollable Viewport -->
       <main class="ios-main" id="ios-main">
+        <div class="maint-banner hidden" id="maint-banner">
+          <img src="/assets/spark/spark-repair.webp" alt="" class="mb-avatar" id="mb-img" />
+          <div class="mb-copy">
+            <div class="mb-title" id="mb-title">Технические работы</div>
+            <div class="mb-sub">Показан офлайн-кэш расписания</div>
+          </div>
+          <div class="mb-actions">
+            <button type="button" class="mb-btn" id="btn-mb-open">Детали</button>
+            <a class="mb-btn mb-btn-primary" href="https://akademiks.urtt.ru" target="_blank" rel="noopener noreferrer">Академикс</a>
+          </div>
+        </div>
         <noscript>
           <div class="glass-card" style="padding: 16px; margin-bottom: 12px;">
             <strong>URTK Flow — расписание УРТК им. А.С. Попова онлайн.</strong>
@@ -476,8 +487,24 @@
       </nav>
 
       <div class="toast hidden" id="toast"></div>
+
+      <!-- Spark Maintenance Mode Overlay -->
+      <div class="maint-overlay hidden" id="maint-overlay" role="dialog" aria-modal="true" aria-labelledby="maint-title">
+        <div class="maint-card" id="maint-card">
+          <div class="maint-badge" id="maint-badge">ТЕХНИЧЕСКИЕ РАБОТЫ</div>
+          <img src="/assets/spark/spark-repair.webp" alt="Спарк" class="maint-art" id="maint-img" width="210" height="210" />
+          <h2 class="maint-title" id="maint-title">Технические работы</h2>
+          <p class="maint-msg" id="maint-msg">Спарк подкручивает гайки на сервере — скоро вернёмся в строй.</p>
+          <div class="maint-eta hidden" id="maint-eta"></div>
+          <div class="maint-actions">
+            <button type="button" class="maint-btn maint-btn-primary" id="btn-maint-retry">Проверить снова</button>
+            <button type="button" class="maint-btn" id="btn-maint-cache">Кэш расписания</button>
+            <a class="maint-btn" href="https://akademiks.urtt.ru" target="_blank" rel="noopener noreferrer">Открыть Академикс</a>
+          </div>
+        </div>
+      </div>
     </div>
 
-    <script src="/app/app.js?v=14"></script>
+    <script src="/app/app.js?v=16"></script>
   </body>
 </html>

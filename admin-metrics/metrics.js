@@ -562,7 +562,7 @@
     const id = state.pendingDeleteId;
     closeDeleteModal();
     try {
-      await apiFetch("/secure/metrics/api.php", {
+      await apiFetch("/secure/metrics/api.php?action=delete_device", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -650,6 +650,223 @@
   document.getElementById("modal-cancel")?.addEventListener("click", closeDeleteModal);
   document.getElementById("modal-confirm")?.addEventListener("click", confirmDelete);
 
+  // ---- Spark Maintenance Control Panel ----
+  const maintPresets = {
+    repair: {
+      title: "Технические работы",
+      message: "Спарк подкручивает гайки на сервере — скоро вернёмся в строй.",
+    },
+    overload: {
+      title: "Серверы немного устали",
+      message: "Слишком много запросов одновременно — Спарк уже разгружает очередь.",
+    },
+    update: {
+      title: "Выкатываем обновление",
+      message: "Устанавливаем свежую версию — скоро станет ещё быстрее и удобнее.",
+    },
+    emergency: {
+      title: "Аварийный ремонт",
+      message: "Сработала тревога — Спарк уже на месте и срочно чинит поломку.",
+    },
+    migration: {
+      title: "Переезжаем на новый сервер",
+      message: "Аккуратно перевозим данные на новую площадку — ничего не потеряется.",
+    },
+  };
+
+  const maintState = {
+    enabled: false,
+    scene: "repair",
+    busy: false,
+  };
+
+  function updateMaintPreview() {
+    const title = (document.getElementById("m-title")?.value || "").trim() || maintPresets[maintState.scene]?.title || "Технические работы";
+    const msg = (document.getElementById("m-message")?.value || "").trim() || maintPresets[maintState.scene]?.message || "";
+    const eta = (document.getElementById("m-eta")?.value || "").trim();
+    const allowCache = !!document.getElementById("m-allow-cache")?.checked;
+
+    const img = document.getElementById("mp-img");
+    if (img) img.setAttribute("src", `/assets/spark/spark-${maintState.scene}.webp`);
+    const tiEl = document.getElementById("mp-title");
+    if (tiEl) tiEl.textContent = title;
+    const msEl = document.getElementById("mp-msg");
+    if (msEl) msEl.textContent = msg;
+    const etaEl = document.getElementById("mp-eta");
+    if (etaEl) {
+      etaEl.textContent = eta ? `Ориентировочно: ${eta}` : "";
+      etaEl.classList.toggle("hidden", !eta);
+    }
+    const cacheBtn = document.getElementById("mp-btn-cache");
+    if (cacheBtn) cacheBtn.classList.toggle("hidden", !allowCache);
+    const badge = document.getElementById("mp-badge");
+    if (badge) {
+      badge.textContent = maintState.scene === "emergency" ? "АВАРИЙНЫЙ РЕЖИМ" : "ТЕХНИЧЕСКИЕ РАБОТЫ";
+    }
+  }
+
+  function applyMaintUi(data) {
+    if (!data) return;
+    maintState.enabled = !!data.maintenance;
+    maintState.scene = maintPresets[data.scene] ? data.scene : "repair";
+
+    const pill = document.getElementById("hdr-maint-pill");
+    const pillLbl = document.getElementById("hdr-maint-label");
+    if (pill) pill.setAttribute("data-on", maintState.enabled ? "1" : "0");
+    if (pillLbl) pillLbl.textContent = maintState.enabled ? "ТЕХРАБОТЫ" : "Онлайн";
+
+    const toggle = document.getElementById("btn-maint-toggle");
+    if (toggle) {
+      toggle.setAttribute("data-on", maintState.enabled ? "1" : "0");
+      toggle.textContent = maintState.enabled ? "Выключить техработы" : "Включить техработы";
+    }
+
+    const sub = document.getElementById("maint-status-sub");
+    if (sub) {
+      if (maintState.enabled) {
+        const who = data.updatedBy ? ` (${data.updatedBy})` : "";
+        const ts = data.updatedAt ? ` · ${formatEkbDateTime(data.updatedAt)}` : "";
+        sub.textContent = `АКТИВНО: режим «${maintState.scene}»${ts}${who}`;
+      } else {
+        sub.textContent = "Все площадки работают в обычном режиме";
+      }
+    }
+
+    document.querySelectorAll("[data-mscene]").forEach((btn) => {
+      btn.classList.toggle("active", btn.getAttribute("data-mscene") === maintState.scene);
+    });
+
+    const titleEl = document.getElementById("m-title");
+    const msgEl = document.getElementById("m-message");
+    const etaEl = document.getElementById("m-eta");
+    const cacheEl = document.getElementById("m-allow-cache");
+    if (titleEl && typeof data.title === "string") titleEl.value = data.title;
+    if (msgEl && typeof data.message === "string") msgEl.value = data.message;
+    if (etaEl && typeof data.eta === "string") etaEl.value = data.eta;
+    if (cacheEl) cacheEl.checked = data.allowCache !== false;
+
+    const tg = data.targets || {};
+    const cFlowApps = document.getElementById("m-tgt-flow-apps");
+    const cFlowSite = document.getElementById("m-tgt-flow-site");
+    const cMds = document.getElementById("m-tgt-mdsdev-site");
+    const cDemo = document.getElementById("m-tgt-demo-site");
+    if (cFlowApps) cFlowApps.checked = tg.flowApps !== false;
+    if (cFlowSite) cFlowSite.checked = tg.flowSite !== false;
+    if (cMds) cMds.checked = tg.mdsdevSite !== false;
+    if (cDemo) cDemo.checked = tg.demoSite !== false;
+
+    updateMaintPreview();
+  }
+
+  function applySyncBadges(sync) {
+    if (!sync) return;
+    const map = [
+      ["sync-mdsdev", "mdsdev.ru", sync.mdsdev],
+      ["sync-flow", "flow.mdsdev.ru", sync.flow],
+      ["sync-demo", "demo.mdsdev.ru", sync.demo],
+    ];
+    for (const [id, label, info] of map) {
+      const node = document.getElementById(id);
+      if (!node || !info) continue;
+      node.classList.toggle("is-ok", !!info.ok);
+      node.classList.toggle("is-err", !info.ok);
+      node.textContent = info.ok ? `${label}: OK` : `${label}: ${info.error || "Ошибка"}`;
+    }
+  }
+
+  async function loadMaintenance() {
+    try {
+      const data = await apiFetch("/secure/metrics/api.php?action=maintenance");
+      if (data && data.ok && data.state) applyMaintUi(data.state);
+    } catch {}
+  }
+
+  async function saveMaintenance(nextEnabled) {
+    if (maintState.busy) return;
+    maintState.busy = true;
+    const toggle = document.getElementById("btn-maint-toggle");
+    const saveBtn = document.getElementById("btn-maint-save");
+    if (toggle) toggle.disabled = true;
+    if (saveBtn) saveBtn.disabled = true;
+
+    const payload = {
+      action: "set_maintenance",
+      maintenance: typeof nextEnabled === "boolean" ? nextEnabled : maintState.enabled,
+      scene: maintState.scene,
+      title: (document.getElementById("m-title")?.value || "").trim(),
+      message: (document.getElementById("m-message")?.value || "").trim(),
+      eta: (document.getElementById("m-eta")?.value || "").trim(),
+      allowCache: !!document.getElementById("m-allow-cache")?.checked,
+      targets: {
+        flowApps: !!document.getElementById("m-tgt-flow-apps")?.checked,
+        flowSite: !!document.getElementById("m-tgt-flow-site")?.checked,
+        mdsdevSite: !!document.getElementById("m-tgt-mdsdev-site")?.checked,
+        demoSite: !!document.getElementById("m-tgt-demo-site")?.checked,
+      },
+    };
+
+    try {
+      const resp = await apiFetch("/secure/metrics/api.php?action=set_maintenance", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRF-Token": csrfToken,
+        },
+        body: JSON.stringify(payload),
+      });
+      if (resp && resp.state) applyMaintUi(resp.state);
+      if (resp && resp.sync) applySyncBadges(resp.sync);
+      showToast(payload.maintenance ? "Режим техработ включён" : "Настройки сохранены (сайты онлайн)");
+    } catch (e) {
+      showAlert(e.message || "Не удалось сохранить режим техработ");
+    } finally {
+      maintState.busy = false;
+      if (toggle) toggle.disabled = false;
+      if (saveBtn) saveBtn.disabled = false;
+    }
+  }
+
+  document.getElementById("hdr-maint-pill")?.addEventListener("click", () => {
+    document.getElementById("maintenance-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+
+  document.getElementById("btn-maint-toggle")?.addEventListener("click", () => {
+    saveMaintenance(!maintState.enabled);
+  });
+
+  document.getElementById("btn-maint-save")?.addEventListener("click", () => {
+    saveMaintenance(maintState.enabled);
+  });
+
+  document.getElementById("btn-maint-all-targets")?.addEventListener("click", () => {
+    ["m-tgt-flow-apps", "m-tgt-flow-site", "m-tgt-mdsdev-site", "m-tgt-demo-site"].forEach((id) => {
+      const cb = document.getElementById(id);
+      if (cb) cb.checked = true;
+    });
+  });
+
+  document.querySelectorAll("[data-mscene]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const sc = btn.getAttribute("data-mscene") || "repair";
+      maintState.scene = sc;
+      document.querySelectorAll("[data-mscene]").forEach((b) => b.classList.toggle("active", b === btn));
+      const p = maintPresets[sc];
+      if (p) {
+        const titleEl = document.getElementById("m-title");
+        const msgEl = document.getElementById("m-message");
+        if (titleEl) titleEl.value = p.title;
+        if (msgEl) msgEl.value = p.message;
+      }
+      updateMaintPreview();
+    });
+  });
+
+  ["m-title", "m-message", "m-eta", "m-allow-cache"].forEach((id) => {
+    document.getElementById(id)?.addEventListener("input", updateMaintPreview);
+    document.getElementById(id)?.addEventListener("change", updateMaintPreview);
+  });
+
   refreshAll();
+  loadMaintenance();
   resetAutoRefresh();
 })();

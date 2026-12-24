@@ -2,7 +2,7 @@ const STORAGE_SETTINGS = "urtk_flow_pwa_settings_v1";
 const STORAGE_CACHE = "urtk_flow_pwa_cache_v1";
 const STORAGE_INSTALL_ID = "urtk_flow_pwa_install_id";
 const STORAGE_TELEMETRY_TS = "urtk_flow_pwa_telemetry_ts";
-const PWA_VERSION = "1.5.0";
+const PWA_VERSION = "1.5.1";
 
 function getEkbNow(baseNow = new Date()) {
   return new Date(baseNow.getTime() + (baseNow.getTimezoneOffset() + 300) * 60000);
@@ -1722,6 +1722,19 @@ async function syncData() {
     }
     const qs = params.toString();
     const resp = await fetch(`/app/api.php${qs ? "?" + qs : ""}`, { cache: "no-store" });
+    if (resp.status >= 500 && resp.status <= 504) {
+      applyMaintenanceUi({
+        maintenance: true,
+        scene: "emergency",
+        title: "Сервер временно недоступен",
+        message: "Спарк уже разбирается с поломкой — скоро вернёмся в строй.",
+        eta: "",
+        allowCache: true,
+        targets: { flowApps: true },
+        updatedAt: Math.floor(Date.now() / 60000),
+      });
+      throw new Error(`HTTP ${resp.status}`);
+    }
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const payload = await resp.json();
     if (!payload.ok) throw new Error(payload.error || "Ошибка API");
@@ -2118,6 +2131,125 @@ if ("serviceWorker" in navigator) {
   });
 }
 
+// ---- Spark Live Maintenance Overlay ----
+const ALLOWED_MAINT_SCENES = new Set(["repair", "overload", "update", "emergency", "migration"]);
+let maintCurrent = null;
+let maintDismissedKey = "";
+let maintWasActive = false;
+
+function applyMaintenanceUi(data) {
+  const overlay = document.getElementById("maint-overlay");
+  const banner = document.getElementById("maint-banner");
+  const card = document.getElementById("maint-card");
+  if (!overlay || !banner) return;
+
+  const active = !!(data && data.maintenance && (!data.targets || data.targets.flowApps !== false));
+  if (!active) {
+    overlay.classList.add("hidden");
+    banner.classList.add("hidden");
+    maintCurrent = null;
+    if (maintWasActive) {
+      maintWasActive = false;
+      maintDismissedKey = "";
+      syncData();
+    }
+    return;
+  }
+
+  maintWasActive = true;
+  maintCurrent = data;
+  const scene = ALLOWED_MAINT_SCENES.has(data.scene) ? data.scene : "repair";
+  const title = String(data.title || "Технические работы");
+  const msg = String(data.message || "Спарк подкручивает гайки на сервере — скоро вернёмся в строй.");
+  const eta = String(data.eta || "").trim();
+  const allowCache = data.allowCache !== false;
+  const key = `${data.updatedAt || 0}:${scene}:${title}`;
+
+  if (card) card.classList.toggle("is-emergency", scene === "emergency");
+  const badge = document.getElementById("maint-badge");
+  if (badge) badge.textContent = scene === "emergency" ? "АВАРИЙНЫЙ РЕЖИМ" : "ТЕХНИЧЕСКИЕ РАБОТЫ";
+  const img = document.getElementById("maint-img");
+  if (img) img.setAttribute("src", `/assets/spark/spark-${scene}.webp`);
+  const tiEl = document.getElementById("maint-title");
+  if (tiEl) tiEl.textContent = title;
+  const msEl = document.getElementById("maint-msg");
+  if (msEl) msEl.textContent = msg;
+  const etaEl = document.getElementById("maint-eta");
+  if (etaEl) {
+    etaEl.textContent = eta ? `Ориентировочно: ${eta}` : "";
+    etaEl.classList.toggle("hidden", !eta);
+  }
+  const cacheBtn = document.getElementById("btn-maint-cache");
+  if (cacheBtn) cacheBtn.classList.toggle("hidden", !allowCache);
+
+  const mbImg = document.getElementById("mb-img");
+  if (mbImg) mbImg.setAttribute("src", `/assets/spark/spark-${scene}.webp`);
+  const mbTitle = document.getElementById("mb-title");
+  if (mbTitle) mbTitle.textContent = title;
+
+  if (allowCache && maintDismissedKey === key) {
+    overlay.classList.add("hidden");
+    banner.classList.remove("hidden");
+  } else {
+    banner.classList.add("hidden");
+    overlay.classList.remove("hidden");
+  }
+}
+
+async function checkServiceStatus(manual = false) {
+  const retryBtn = document.getElementById("btn-maint-retry");
+  if (manual && retryBtn) {
+    retryBtn.disabled = true;
+    retryBtn.textContent = "Проверяем...";
+  }
+  try {
+    const resp = await fetch(`/app/status.php?_=${Date.now()}`, { cache: "no-store" });
+    if (resp.status >= 500 && resp.status <= 504) {
+      applyMaintenanceUi({
+        maintenance: true,
+        scene: "emergency",
+        title: "Сервер временно недоступен",
+        message: "Спарк уже разбирается с поломкой — скоро вернёмся в строй.",
+        eta: "",
+        allowCache: true,
+        targets: { flowApps: true },
+        updatedAt: Math.floor(Date.now() / 60000),
+      });
+      return;
+    }
+    if (!resp.ok) return;
+    const data = await resp.json();
+    if (data && typeof data === "object") {
+      applyMaintenanceUi(data);
+      if (manual && !data.maintenance) showToast("Сервер снова в строю!");
+    }
+  } catch {
+    // Offline: keep cached schedule working seamlessly
+  } finally {
+    if (manual && retryBtn) {
+      retryBtn.disabled = false;
+      retryBtn.textContent = "Проверить снова";
+    }
+  }
+}
+
+document.getElementById("btn-maint-retry")?.addEventListener("click", () => checkServiceStatus(true));
+document.getElementById("btn-maint-cache")?.addEventListener("click", () => {
+  if (!maintCurrent) return;
+  const scene = ALLOWED_MAINT_SCENES.has(maintCurrent.scene) ? maintCurrent.scene : "repair";
+  maintDismissedKey = `${maintCurrent.updatedAt || 0}:${scene}:${String(maintCurrent.title || "Технические работы")}`;
+  document.getElementById("maint-overlay")?.classList.add("hidden");
+  document.getElementById("maint-banner")?.classList.remove("hidden");
+});
+document.getElementById("btn-mb-open")?.addEventListener("click", () => {
+  maintDismissedKey = "";
+  document.getElementById("maint-banner")?.classList.add("hidden");
+  document.getElementById("maint-overlay")?.classList.remove("hidden");
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") checkServiceStatus(false);
+});
+
 // Boot
 applyTheme();
 initInstallBanner();
@@ -2130,6 +2262,10 @@ if (getActiveTargetName() || state.settings.pinnedTeachers.length) {
 }
 renderAll();
 syncData();
+checkServiceStatus(false);
 sendTelemetryPing("pwa_open");
 setInterval(updateBellBar, 20000);
+setInterval(() => {
+  if (document.visibilityState === "visible") checkServiceStatus(false);
+}, 20000);
 setInterval(() => sendTelemetryPing("heartbeat"), 3600000);
